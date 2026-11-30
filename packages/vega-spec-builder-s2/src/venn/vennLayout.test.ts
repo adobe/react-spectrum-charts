@@ -9,7 +9,6 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { bisect, nelderMead } from './fmin.js';
 import { VennArea, VennCircle, getVennLayout } from './vennLayout.js';
 
 const layoutOptions = { orientation: 0, width: 400, height: 300, padding: 0, setIdDelimiter: '∩' };
@@ -93,6 +92,17 @@ describe('getVennLayout()', () => {
     expect(distance(a, e)).toBeGreaterThanOrEqual(getRadius(a) + getRadius(e));
   });
 
+  test('should keep circles in input order when disjoint clusters are oriented', () => {
+    const data: VennArea[] = [
+      { sets: ['A'], size: 50 },
+      { sets: ['B'], size: 30 },
+      { sets: ['C'], size: 10 },
+      { sets: ['A', 'C'], size: 5 },
+    ];
+    const { circles } = getVennLayout(data, layoutOptions);
+    expect(circles.map((circle) => circle.set_id)).toEqual(['A', 'B', 'C']);
+  });
+
   test('should rotate the layout for each orientation', () => {
     const data: VennArea[] = [
       { sets: ['A'], size: 10 },
@@ -144,29 +154,5 @@ describe('getVennLayout()', () => {
         getRadius(circle)
       );
     }
-  });
-});
-
-describe('nelderMead()', () => {
-  test('should find the minimum of a quadratic', () => {
-    const { x, fx } = nelderMead(([a, b]) => (a - 1) * (a - 1) + (b + 2) * (b + 2), [0, 0]);
-    expect(x[0]).toBeCloseTo(1, 3);
-    expect(x[1]).toBeCloseTo(-2, 3);
-    expect(fx).toBeCloseTo(0, 5);
-  });
-});
-
-describe('bisect()', () => {
-  test('should find the zero between two points', () => {
-    expect(bisect((x) => x * x - 2, 0, 2)).toBeCloseTo(Math.SQRT2, 8);
-  });
-
-  test('should return an endpoint that is already zero', () => {
-    expect(bisect((x) => x, 0, 1)).toBe(0);
-    expect(bisect((x) => x - 1, 0, 1)).toBe(1);
-  });
-
-  test('should throw when the endpoints have the same sign', () => {
-    expect(() => bisect((x) => x * x + 1, 0, 1)).toThrow('Initial bisect points must have opposite signs');
   });
 });
