@@ -18,6 +18,7 @@ import {
   DEFAULT_TRANSFORMED_TIME_DIMENSION,
   FADE_FACTOR,
   HOVERED_ITEM,
+  LAST_RSC_SERIES_ID,
   SELECTED_SERIES,
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
@@ -29,6 +30,7 @@ import {
   getInspectEncoding,
   isInteractive,
 } from '../marks/markUtils.js';
+import { getDualAxisScaleNames } from '../scale/scaleUtils.js';
 import {
   ChartInspectOptions,
   ChartPopoverOptions,
@@ -43,6 +45,7 @@ export interface AreaMarkOptions {
   colorScheme: ColorScheme;
   dimension: string;
   displayOnHover?: boolean;
+  dualMetricAxis?: boolean;
   highlightedItem?: HighlightedItem;
   interactiveMarkName?: string;
   isHighlightedByGroup?: boolean;
@@ -84,8 +87,8 @@ export const getAreaMark = (
     interactive: isInteractive(areaOptions),
     encode: {
       update: {
-        y: { scale: 'yLinear', field: metricStart },
-        y2: { scale: 'yLinear', field: metricEnd },
+        y: getAreaYEncoding(areaOptions, metricStart),
+        y2: getAreaYEncoding(areaOptions, metricEnd),
         fill: getColorProductionRule(color, colorScheme),
         tooltip: getInspectEncoding(chartInspects ?? [], name),
         defined: { signal: `isValid(datum["${metricStart}"]) || isValid(datum["${metricEnd}"])` },
@@ -99,6 +102,19 @@ export const getAreaMark = (
       },
     },
   };
+};
+
+/** Gets the y encoding for an area's series and metric axis. */
+export const getAreaYEncoding = (
+  { dualMetricAxis }: { dualMetricAxis?: boolean },
+  metric: string
+): ProductionRule<NumericValueRef> => {
+  if (!dualMetricAxis) return { scale: 'yLinear', field: metric };
+  const { primaryScale, secondaryScale } = getDualAxisScaleNames('yLinear');
+  return [
+    { test: `datum.${SERIES_ID} === ${LAST_RSC_SERIES_ID}`, scale: secondaryScale, field: metric },
+    { scale: primaryScale, field: metric },
+  ];
 };
 
 export function getAreaOpacity(areaOptions: AreaMarkOptions): ProductionRule<NumericValueRef> | undefined {

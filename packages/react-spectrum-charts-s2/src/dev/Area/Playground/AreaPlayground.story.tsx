@@ -79,6 +79,7 @@ export default {
       'name',
       'color',
       'metric',
+      'dualMetricAxis',
       'dimension',
       'order',
       'opacity',
@@ -137,6 +138,7 @@ const AreaPlaygroundStory: StoryFn<AreaPlaygroundArgs> = ({
       {showLeftAxis ? (
         <Axis position="left" baseline={axisBaseline} grid={axisGrid} title={leftAxisTitle} />
       ) : undefined}
+      {areaProps.dualMetricAxis && <Axis position="right" title="Last series" />}
       <Area {...areaProps}>
         {showInspect ? (
           <ChartInspect highlightBy={inspectHighlightBy} targets={inspectTargets}>
@@ -207,3 +209,9 @@ Playground.args = {
   padding: 0,
   scaleType: 'time',
 } satisfies AreaPlaygroundArgs;
+
+export const DualMetricAxis = bindWithProps(AreaPlaygroundStory);
+DualMetricAxis.args = {
+  ...Playground.args,
+  dualMetricAxis: true,
+};

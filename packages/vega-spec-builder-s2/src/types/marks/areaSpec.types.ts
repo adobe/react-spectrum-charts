@@ -10,8 +10,8 @@
  * governing permissions and limitations under the License.
  */
 import { ColorScheme, HighlightedItem } from '../chartSpec.types.js';
-import { ChartPopoverOptions } from '../dialogs/chartPopoverSpec.types.js';
 import { ChartInspectOptions } from '../dialogs/chartInspectSpec.types.js';
+import { ChartPopoverOptions } from '../dialogs/chartPopoverSpec.types.js';
 import { PartiallyRequired, ScaleType } from '../specUtil.types.js';
 
 export interface AreaOptions {
@@ -23,6 +23,8 @@ export interface AreaOptions {
   color?: string;
   /** Data field for each series' value; series stack from zero. Defaults to `value`. */
   metric?: string;
+  /** Uses an independent secondary y-axis for the last series; the remaining series stack on the primary axis. Defaults to `false`. */
+  dualMetricAxis?: boolean;
   /** Data field plotted along the x-axis. Defaults to `datetime`. */
   dimension?: string;
   /** Data field that sets the stack order; higher values stack on top. Defaults to data order. */
@@ -52,6 +54,7 @@ type AreaOptionsWithDefaults =
   | 'chartPopovers'
   | 'color'
   | 'dimension'
+  | 'dualMetricAxis'
   | 'metric'
   | 'name'
   | 'opacity'

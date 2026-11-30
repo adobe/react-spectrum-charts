@@ -17,6 +17,7 @@ import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend, Line, ReferenceLine, Title } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
 import { Area } from '../../../lab/index.js';
+import { ReferenceLineProps } from '../../../types/axis/referenceLine.types.js';
 import {
   AreaProps,
   AxisProps,
@@ -26,7 +27,6 @@ import {
   LegendProps,
   TitleProps,
 } from '../../../types/index.js';
-import { ReferenceLineProps } from '../../../types/axis/referenceLine.types.js';
 import {
   Variation,
   VariationDashboard,
@@ -203,10 +203,11 @@ const CallbackVariation = ({ render }: { render: (log: (message: string) => void
   );
 };
 
-const categoricalAxes = (title: string) => (): ReactElement[] => [
-  <Axis key="dimension" position="bottom" baseline title={title} />,
-  <Axis key="metric" position="left" grid numberFormat="shortNumber" />,
-];
+const categoricalAxes = (title: string) => (): ReactElement[] =>
+  [
+    <Axis key="dimension" position="bottom" baseline title={title} />,
+    <Axis key="metric" position="left" grid numberFormat="shortNumber" />,
+  ];
 
 const baseAreaVariations: Variation[] = [
   {
@@ -225,6 +226,26 @@ const baseAreaVariations: Variation[] = [
     dataset: 'standard',
     coverage: ['color=series'],
     render: () => <AreaVariationChart areaProps={{ color: 'series' }} />,
+  },
+  {
+    id: 'dual-metric-axis',
+    title: 'Dual metric axis',
+    description: 'The last series uses the right axis; the other series stack on the left.',
+    dataset: 'standard',
+    coverage: ['dualMetricAxis=true', 'Axis.position=right', 'Legend.isToggleable=true'],
+    render: () => (
+      <AreaVariationChart
+        areaProps={{ dualMetricAxis: true }}
+        axes={() => [
+          ...timeAxes({ title: 'Primary series' }),
+          <Axis key="secondary" position="right" title="Last series" />,
+        ]}
+        legend={() => <Legend highlight isToggleable />}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+        <ChartPopover>{popoverContent}</ChartPopover>
+      </AreaVariationChart>
+    ),
   },
   {
     id: 'metric-previous',
@@ -953,6 +974,7 @@ const areaCoverage: PropCoverage<AreaProps> = {
   children: ['inspect-default', 'popover-default', 'inspect-and-popover'],
   color: ['defaults', 'stacked', 'color-custom-key', 'band-multi'],
   dimension: ['defaults', 'dimension-date-string', 'scale-linear', 'scale-point'],
+  dualMetricAxis: ['defaults', 'dual-metric-axis'],
   metric: ['defaults', 'metric-previous', 'two-areas', 'negative', 'gaps-stacked'],
   metricEnd: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
   metricStart: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
@@ -993,7 +1015,7 @@ const axisCoverage: SiblingCoverage<AxisProps> = {
   grid: ['axis-titles-format'],
   labelFormat: ['defaults', 'axis-granularity'],
   numberFormat: ['axis-titles-format', 'axis-currency', 'locale'],
-  position: ['defaults', 'axis-right'],
+  position: ['defaults', 'axis-right', 'dual-metric-axis'],
   range: ['axis-range'],
   tickCountLimit: ['axis-tick-limits'],
   ticks: ['axis-titles-format'],
@@ -1006,7 +1028,7 @@ const legendCoverage: SiblingCoverage<LegendProps> = {
   descriptions: ['legend-descriptions'],
   hiddenEntries: ['legend-hidden-entries'],
   highlight: ['legend-default'],
-  isToggleable: ['legend-toggleable'],
+  isToggleable: ['legend-toggleable', 'dual-metric-axis'],
   labelLimit: ['legend-labels'],
   legendLabels: ['legend-labels'],
   position: ['legend-default', 'legend-right-title'],
