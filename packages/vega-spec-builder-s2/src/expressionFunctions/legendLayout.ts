@@ -103,10 +103,11 @@ function candidateLayout(
 ): LegendColumnLayout | undefined {
   const full = fitsAtFullWidth(items, width, columns);
   if (!full && !(lines > 1 && fitsWhenWrapped(items, width, columns, lines))) return;
+  const wrappedWidth = full ? width : fairShare(width, columns);
   return {
     columns,
     labelLimit: lines > 1 || columns !== last ? 0 : fairShare(width, last),
-    wrapWidth: lines > 1 ? (full ? width : fairShare(width, columns)) : 0,
+    wrapWidth: lines > 1 ? wrappedWidth : 0,
   };
 }
 

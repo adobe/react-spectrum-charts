@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { Provider } from '@react-spectrum/s2';
 import { ROUNDED_SQUARE_PATH } from '@spectrum-charts/core-s2/constants';
 import { ADOBE_CLEAN_FONT, spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
-import { legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
+import { expressionFunctions, legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
 
 import '../../test-utils/__mocks__/matchMedia.mock.js';
 import { Legend } from './Legend.js';
@@ -160,8 +160,10 @@ describe('measured standalone pagination', () => {
   }));
   beforeEach(() => {
     globalThis.ResizeObserver = class implements ResizeObserver {
+      private targets = new Set<Element>();
       constructor(private callback: ResizeObserverCallback) {}
       observe(target: Element) {
+        this.targets.add(target);
         observers.set(target, (width) =>
           this.callback(
             [
@@ -178,9 +180,13 @@ describe('measured standalone pagination', () => {
         );
       }
       unobserve(target: Element) {
+        this.targets.delete(target);
         observers.delete(target);
       }
-      disconnect() {}
+      disconnect() {
+        this.targets.forEach((target) => observers.delete(target));
+        this.targets.clear();
+      }
     };
   });
   afterEach(() => {
@@ -189,6 +195,86 @@ describe('measured standalone pagination', () => {
     jest.useRealTimers();
   });
   const resize = (width: number) => act(() => observers.get(screen.getByTestId('measured'))?.(width));
+
+  test('remeasures after fonts load and disconnects resize observation on unmount', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fonts');
+    const fonts = Object.assign(new EventTarget(), { ready: Promise.resolve(), status: 'loaded' });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    const measure = jest.spyOn(expressionFunctions, 'getLabelWidth').mockReturnValue(5);
+    const onPagesChange = jest.fn();
+    try {
+      const { unmount } = render(
+        <Legend
+          items={entries}
+          preferredColumns={[5, 3]}
+          maxRows={2}
+          dataTestId="measured"
+          onPagesChange={onPagesChange}
+        />
+      );
+      resize(800);
+      await act(async () => {
+        await fonts.ready;
+      });
+      expect(onPagesChange.mock.lastCall[0]).toHaveLength(3);
+
+      measure.mockReturnValue(1000);
+      await act(() => {
+        fonts.dispatchEvent(new Event('loadingdone'));
+      });
+      expect(onPagesChange.mock.lastCall[0]).toHaveLength(5);
+      const calls = measure.mock.calls.length;
+      unmount();
+      expect(observers.size).toBe(0);
+      await act(() => {
+        fonts.dispatchEvent(new Event('loadingdone'));
+      });
+      expect(measure).toHaveBeenCalledTimes(calls);
+    } finally {
+      if (descriptor) Object.defineProperty(document, 'fonts', descriptor);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
+  test('reports font readiness failures instead of leaving a rejected promise unhandled', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fonts');
+    const error = new Error('Font loading failed');
+    const fonts = Object.assign(new EventTarget(), { ready: Promise.reject(error), status: 'loaded' });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await act(() => {
+        render(<Legend items={entries} preferredColumns={[5, 3]} dataTestId="measured" />);
+      });
+      expect(consoleError).toHaveBeenCalledWith('Unable to refresh standalone legend font measurements.', error);
+    } finally {
+      if (descriptor) Object.defineProperty(document, 'fonts', descriptor);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
+  test('supports measured columns without pagination and leaves side legends unpaged', () => {
+    const onPagesChange = jest.fn();
+    const { rerender } = render(
+      <Legend items={entries} preferredColumns={[5, 3]} dataTestId="measured" onPagesChange={onPagesChange} />
+    );
+    resize(800);
+    expect(screen.getAllByRole('listitem')).toHaveLength(entries.length);
+    expect(onPagesChange).not.toHaveBeenCalled();
+    rerender(
+      <Legend
+        items={entries}
+        preferredColumns={[5, 3]}
+        maxRows={2}
+        position="left"
+        dataTestId="measured"
+        onPagesChange={onPagesChange}
+      />
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(entries.length);
+    expect(screen.getByTestId('measured')).toHaveStyle({ display: 'flex', flexDirection: 'column' });
+    expect(onPagesChange).not.toHaveBeenCalled();
+  });
 
   test.each([true, false])(
     'uses measured typography and only planned line breaks when interactive=%s',
@@ -229,6 +315,7 @@ describe('measured standalone pagination', () => {
       onClick,
     };
     const { rerender } = render(<Legend {...props} hiddenSeries={['12']} />);
+    resize(800);
     resize(800);
     expect(onPagesChange).toHaveBeenLastCalledWith([
       { columns: 5, start: 0, end: 9 },

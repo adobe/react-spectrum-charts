@@ -240,7 +240,7 @@ export function PaginatedChartLegendExample({
   renderer,
   width = 'auto',
   height = 350,
-}: Pick<ChartProps, 'animationTypes' | 'renderer' | 'width'> & { height?: number } = {}): ReactElement {
+}: Readonly<Pick<ChartProps, 'animationTypes' | 'renderer' | 'width'> & { height?: number }> = {}): ReactElement {
   const [view, setView] = useState<View>();
   const [pages, setPages] = useState<readonly LegendPage[]>([]);
   const [page, setPage] = useState(0);
@@ -267,7 +267,18 @@ export function PaginatedChartLegendExample({
   return (
     <div style={{ minWidth: 240, width: '100%' }}>
       {pages.length > 1 && (
-        <div role="group" aria-label="Legend pages" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <fieldset
+          aria-label="Legend pages"
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: 8,
+            border: 0,
+            padding: 0,
+            margin: 0,
+            minInlineSize: 0,
+          }}
+        >
           <ActionButton isQuiet isDisabled={currentPage === 0} onPress={() => setPage(currentPage - 1)}>
             Previous
           </ActionButton>
@@ -277,7 +288,7 @@ export function PaginatedChartLegendExample({
           <ActionButton isQuiet isDisabled={currentPage === pages.length - 1} onPress={() => setPage(currentPage + 1)}>
             Next
           </ActionButton>
-        </div>
+        </fieldset>
       )}
       <Chart
         {...chartProps}
