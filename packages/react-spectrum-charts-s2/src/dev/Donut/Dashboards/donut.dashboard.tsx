@@ -36,6 +36,7 @@ import {
   SegmentLabelProps,
   TitleProps,
 } from '../../../types/index.js';
+import { AlignedRows, Page, SharedLegendExample } from '../../Legend/Coverage/StandaloneLegend.story.js';
 import {
   Variation,
   VariationDashboard,
@@ -689,6 +690,43 @@ const baseDonutVariations: Variation[] = [
 
 const legendVariations: Variation[] = [
   {
+    id: 'legend-standalone-columns',
+    title: 'Aligned standalone columns',
+    description: 'Keeps incomplete legend rows aligned with the first row.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.labelLimit'],
+    render: () => <AlignedRows />,
+  },
+  {
+    id: 'legend-standalone-page',
+    title: 'Standalone legend page',
+    description: 'Excludes entries from the legend without hiding their wedges.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.hiddenEntries'],
+    render: () => <SharedLegendExample {...Page.args} />,
+  },
+  {
+    id: 'legend-standalone',
+    title: 'Shared standalone legend',
+    description: 'One controlled legend hides the same series across two independent donuts.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.items', 'Legend.hiddenSeries', 'Legend.onClick'],
+    render: () => <SharedLegendExample position="top" align="middle" />,
+  },
+  {
+    id: 'legend-standalone-side',
+    title: 'Standalone side legend',
+    description: 'Centers a shared vertical legend beside two donuts.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.items', 'Legend.position=left', 'Legend.align=middle'],
+    render: () => <SharedLegendExample position="left" align="middle" />,
+  },
+
+  {
     id: 'legend-default',
     title: 'Legend defaults',
     description: 'Adds a Legend with every default; it renders below the donut.',
@@ -967,6 +1005,11 @@ const chartPopoverCoverage: SiblingCoverage<ChartPopoverProps> = {
 };
 
 const legendCoverage: SiblingCoverage<LegendProps> = {
+  items: ['legend-standalone'],
+  hiddenSeries: ['legend-standalone'],
+  align: ['legend-standalone-side'],
+  colorScheme: { skip: 'Standalone color schemes are covered by Legend component tests and Storybook controls' },
+  dataTestId: { skip: 'Test hook; does not change visualization behavior' },
   defaultHiddenSeries: ['legend-toggleable'],
   descriptions: ['legend-descriptions'],
   hiddenEntries: ['legend-hidden-entries'],
