@@ -10,7 +10,30 @@
  * governing permissions and limitations under the License.
  */
 import { expressionFunctions as s1 } from '../../../vega-spec-builder/src/expressionFunctions/expressionFunctions.js';
-import { wrapLabelText } from './legendLayout.js';
+import { getLegendColumnLayout, getLegendColumnLayoutForPage, getLegendPages, wrapLabelText } from './legendLayout.js';
+
+test.each([140, 200, 420, 800])('matches S1 page boundaries and rendered columns at %ipx', (width) => {
+  const items = Array.from({ length: 25 }, (_, index) => {
+    const displayLabel =
+      index === 11 ? 'International marketing campaigns and paid search revenue' : `Category ${index}`;
+    return {
+      entryKey: String(index),
+      legendIndex: index + 1,
+      displayLabel,
+      labelWidth: s1.getLabelWidth(displayLabel, 'normal', 14),
+    };
+  });
+  const pages = getLegendPages(items, width, [5, 3], 2, 3);
+  expect(pages).toEqual(s1.getLegendPages(items, width, [5, 3], 2, 3));
+  expect(getLegendColumnLayout(items, width, [5, 3], 3)).toEqual(s1.getLegendColumnLayout(items, width, [5, 3], 3));
+  for (const page of pages) {
+    const visible = items.slice(page.start, page.end + 1);
+    expect(getLegendColumnLayoutForPage(visible, items, pages, [5, 3], width, 3)).toEqual(
+      s1.getLegendColumnLayoutForPage(visible, items, pages, [5, 3], width, 3)
+    );
+    expect(visible.length).toBeLessThanOrEqual(page.columns * 2);
+  }
+});
 
 test.each(['Revenue from paid search and marketing campaigns', 'OneUnbrokenLabelThatExceedsTheColumnWidth'])(
   'matches S1 three-line wrapping and truncation for %s',

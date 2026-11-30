@@ -26,6 +26,14 @@ describe('getLegendOptions()', () => {
     expect(options).toHaveProperty('hasOnClick', false);
     expect(options).toHaveProperty('hasMouseInteraction', false);
   });
+  it('passes measured layout options to chart specs without standalone callbacks', () => {
+    const options = getLegendOptions(
+      { preferredColumns: [5, 3], maxRows: 2, labelWrap: 3, onPagesChange: jest.fn() },
+      childrenToOptions
+    );
+    expect(options).toMatchObject({ preferredColumns: [5, 3], maxRows: 2, labelWrap: 3 });
+    expect(options).not.toHaveProperty('onPagesChange');
+  });
   test('should set hasOnClick to true if onClickProp exists and is not undefined', () => {
     expect(getLegendOptions({ onClick: () => {} }, childrenToOptions).hasOnClick).toBe(true);
     expect(getLegendOptions({ onClick: undefined }, childrenToOptions).hasOnClick).toBe(false);

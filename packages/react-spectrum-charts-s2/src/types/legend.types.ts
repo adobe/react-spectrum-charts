@@ -11,10 +11,12 @@
  */
 import { JSXElementConstructor, ReactElement, ReactNode } from 'react';
 
-import { ColorScheme, LegendOptions } from '@spectrum-charts/vega-spec-builder-s2';
+import { ColorScheme, LegendOptions, LegendPage } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { ChartPopoverElement } from './dialogs/chartPopover.types.js';
 import { Children } from './util.types.js';
+
+export type { LegendPage } from '@spectrum-charts/vega-spec-builder-s2';
 
 export interface LegendItem {
   /** Stable series identity, shared with the charts controlled by this legend. */
@@ -34,6 +36,8 @@ export interface LegendProps extends Omit<LegendOptions, 'hasOnClick' | 'hasMous
   hiddenSeries?: readonly string[];
   /** Color scheme for standalone legend symbols and labels. Defaults to light. */
   colorScheme?: ColorScheme;
+  /** Reports the standalone page plan without changing series visibility. Unset by default. */
+  onPagesChange?: (pages: readonly LegendPage[]) => void;
   /** Renders a standalone entry's context dialog on right-click, Shift+F10, or the context-menu key. */
   renderContextMenu?: (seriesName: string, close: () => void) => ReactNode;
   /** Value for the standalone legend list's data-testid attribute. */

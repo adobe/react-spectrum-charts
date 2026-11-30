@@ -26,6 +26,7 @@ export const getLegendOptions = (
     colorScheme: _colorScheme,
     renderContextMenu: _renderContextMenu,
     dataTestId: _dataTestId,
+    onPagesChange: _onPagesChange,
     ...legendProps
   }: LegendProps,
   childrenToOptions: ChildrenToOptions

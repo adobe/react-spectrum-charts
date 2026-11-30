@@ -9,16 +9,24 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { CSSProperties, ComponentRef, useId, useLayoutEffect, useRef, useState } from 'react';
+import { CSSProperties, ComponentRef, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ActionButton, Popover } from '@react-spectrum/s2';
 import {
+  DEFAULT_LEGEND_COLUMN_PADDING,
   DEFAULT_LEGEND_LABEL_LIMIT,
   DEFAULT_LEGEND_SYMBOL_WIDTH,
   ROUNDED_SQUARE_PATH,
 } from '@spectrum-charts/core-s2/constants';
-import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
-import { legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
+import { ADOBE_CLEAN_FONT, getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
+import {
+  expressionFunctions,
+  getLegendColumnLayout,
+  getLegendColumnLayoutForPage,
+  getLegendPages,
+  legendSymbolShape,
+  wrapLabelText,
+} from '@spectrum-charts/vega-spec-builder-s2';
 
 import { LegendItem, LegendProps } from '../../types/legend.types.js';
 
@@ -33,6 +41,10 @@ type Props = Pick<
   | 'onClick'
   | 'onMouseOut'
   | 'onMouseOver'
+  | 'preferredColumns'
+  | 'maxRows'
+  | 'labelWrap'
+  | 'onPagesChange'
   | 'position'
   | 'renderContextMenu'
 > & { items: readonly LegendItem[] };
@@ -46,14 +58,105 @@ export function StandaloneLegend(props: Props) {
     names.add(item.seriesName);
   }
   const side = props.position === 'left' || props.position === 'right';
+  const preferred = !side && Boolean(props.preferredColumns?.length);
+  if (
+    props.preferredColumns?.some((columns) => !Number.isInteger(columns) || columns < 1) ||
+    (props.maxRows !== undefined && (!Number.isInteger(props.maxRows) || props.maxRows < 1)) ||
+    (props.labelWrap !== undefined && (!Number.isInteger(props.labelWrap) || props.labelWrap < 1))
+  ) {
+    throw new Error('Standalone legend columns, row limits, and line limits must be positive integers.');
+  }
+  const list = useRef<HTMLUListElement>(null);
+  const [width, setWidth] = useState<number>();
+  const [fontRevision, setFontRevision] = useState(0);
+  useLayoutEffect(() => {
+    if (!preferred || !list.current) return;
+    let active = true;
+    let previous: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width;
+      if (next === previous) return;
+      clearTimeout(timer);
+      if (previous === undefined) setWidth(next);
+      else timer = setTimeout(() => setWidth(next), 150);
+      previous = next;
+    });
+    observer.observe(list.current);
+    const refreshFonts = () => {
+      if (active) setFontRevision((revision) => revision + 1);
+    };
+    document.fonts?.ready.then(refreshFonts);
+    document.fonts?.addEventListener('loadingdone', refreshFonts);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', refreshFonts);
+    };
+  }, [preferred]);
+  const labelsKey = JSON.stringify(props.items.map((item) => [item.seriesName, item.label]));
+  const measured = useMemo(
+    () =>
+      (preferred ? props.items : []).map((item) => ({
+        entryKey: item.seriesName,
+        displayLabel: item.label,
+        labelWidth: expressionFunctions.getLabelWidth(item.label, 'normal', 14),
+      })),
+    // Color and visibility edits do not change label measurements.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [preferred, labelsKey, fontRevision]
+  );
+  const candidates = props.preferredColumns ?? [];
+  const lines = props.labelWrap ?? 1;
+  const pages =
+    preferred && props.maxRows ? getLegendPages(measured, width ?? 0, candidates, props.maxRows, lines) : [];
+  const pagesKey = JSON.stringify(pages);
+  const measuredWidth = width !== undefined;
+  useLayoutEffect(() => {
+    if (preferred && measuredWidth && props.maxRows) props.onPagesChange?.(pages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagesKey, preferred, measuredWidth, props.maxRows, props.onPagesChange]);
+  const visible = measured.filter((item) => !props.hiddenEntries?.includes(item.entryKey));
+  const layout = preferred
+    ? props.maxRows
+      ? getLegendColumnLayoutForPage(visible, measured, pages, candidates, width ?? 0, lines)
+      : getLegendColumnLayout(visible, width ?? 0, candidates, lines)
+    : undefined;
+  const visibleItems = props.items
+    .filter((item) => !props.hiddenEntries?.includes(item.seriesName))
+    .slice(0, layout && props.maxRows ? layout.columns * props.maxRows : undefined);
+  const wrapWidth = layout ? Math.max(1, lines > 1 ? layout.wrapWidth : layout.labelLimit || width || 1) : undefined;
+  const wrapped = new Map(
+    layout
+      ? visibleItems.map((item) => [item.seriesName, wrapLabelText(item.label, wrapWidth ?? 1, lines).join('\n')])
+      : []
+  );
+  const columnWidths: number[] = new Array(Math.max(1, Math.min(layout?.columns ?? 1, visibleItems.length))).fill(0);
+  if (layout) {
+    visibleItems.forEach((item, index) => {
+      const textWidth = Math.max(
+        0,
+        ...(wrapped.get(item.seriesName) ?? '')
+          .split('\n')
+          .map((line) => expressionFunctions.getLabelWidth(line, 'normal', 14))
+      );
+      const column = index % layout.columns;
+      columnWidths[column] = Math.max(columnWidths[column], Math.min(wrapWidth ?? 1, textWidth));
+    });
+  }
+  const preferredGrid = columnWidths.map((value) => `${Math.ceil(value) + 22}px`).join(' ');
   const align = props.align ?? (side ? 'middle' : 'start');
   return (
     <ul
+      ref={list}
       data-testid={props.dataTestId}
       className="rsc-legend"
       style={{
         display: side ? 'flex' : 'grid',
-        gridTemplateColumns: side
+        gridTemplateColumns: layout
+          ? preferredGrid
+          : side
           ? undefined
           : `repeat(auto-fit, minmax(0, ${(props.labelLimit ?? DEFAULT_LEGEND_LABEL_LIMIT) + 32}px))`,
         flexDirection: side ? 'column' : 'row',
@@ -61,6 +164,8 @@ export function StandaloneLegend(props: Props) {
         alignItems: side ? 'stretch' : 'center',
         justifyContent: align === 'start' ? 'flex-start' : align === 'end' ? 'flex-end' : 'center',
         gap: 0,
+        rowGap: layout ? 8 : undefined,
+        columnGap: layout ? DEFAULT_LEGEND_COLUMN_PADDING : undefined,
         padding: 0,
         margin: 0,
         listStyle: 'none',
@@ -69,11 +174,16 @@ export function StandaloneLegend(props: Props) {
         minWidth: 0,
       }}
     >
-      {props.items
-        .filter((item) => !props.hiddenEntries?.includes(item.seriesName))
-        .map((item) => (
-          <StandaloneLegendEntry key={item.seriesName} {...props} item={item} side={side} />
-        ))}
+      {visibleItems.map((item) => (
+        <StandaloneLegendEntry
+          key={item.seriesName}
+          {...props}
+          item={item}
+          side={side}
+          wrappedLabel={wrapped.get(item.seriesName)}
+          wrapWidth={wrapWidth}
+        />
+      ))}
     </ul>
   );
 }
@@ -81,10 +191,14 @@ export function StandaloneLegend(props: Props) {
 function StandaloneLegendEntry({
   item,
   side,
+  wrappedLabel,
+  wrapWidth,
   ...props
 }: Props & {
   item: LegendItem;
   side: boolean;
+  wrappedLabel?: string;
+  wrapWidth?: number;
 }) {
   const button = useRef<ComponentRef<typeof ActionButton>>(null);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -108,11 +222,12 @@ function StandaloneLegendEntry({
     alignItems: 'center',
     gap: 6,
     minWidth: 0,
+    minHeight: wrappedLabel !== undefined ? 18 : undefined,
     maxWidth: '100%',
     width: side ? '100%' : undefined,
-    padding: side ? '4px 8px' : undefined,
+    padding: wrappedLabel !== undefined ? 0 : side ? '4px 8px' : undefined,
     boxSizing: 'border-box',
-    whiteSpace: 'nowrap',
+    whiteSpace: wrappedLabel !== undefined ? 'pre' : 'nowrap',
     textAlign: 'start',
   };
   const content = (
@@ -130,16 +245,17 @@ function StandaloneLegendEntry({
         className="rsc-legend-label"
         title={item.description ?? item.label}
         style={{
-          fontSize: 12,
-          lineHeight: '18px',
-          whiteSpace: 'nowrap',
+          fontSize: wrappedLabel !== undefined ? 14 : 12,
+          fontFamily: wrappedLabel !== undefined ? ADOBE_CLEAN_FONT : undefined,
+          lineHeight: wrappedLabel !== undefined ? '14px' : '18px',
+          whiteSpace: wrappedLabel !== undefined ? 'pre' : 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: props.labelLimit,
+          maxWidth: wrapWidth ?? props.labelLimit,
           color: textColor,
         }}
       >
-        {item.label}
+        {wrappedLabel ?? item.label}
       </span>
     </>
   );
@@ -191,6 +307,7 @@ function StandaloneLegendEntry({
             isQuiet
             size="S"
             aria-pressed={!hidden}
+            aria-label={wrappedLabel !== undefined ? item.label : undefined}
             aria-describedby={item.description ? descriptionId : undefined}
             aria-haspopup={props.renderContextMenu ? 'dialog' : undefined}
             aria-expanded={props.renderContextMenu ? open : undefined}
@@ -200,10 +317,11 @@ function StandaloneLegendEntry({
               fontWeight: 400,
               maxWidth: '100%',
               height: 'auto',
-              minHeight: 28,
+              minHeight: wrappedLabel !== undefined ? 18 : 28,
               whiteSpace: 'normal',
               width: side ? '100%' : undefined,
-              padding: side ? 0 : undefined,
+              padding: side || wrappedLabel !== undefined ? 0 : undefined,
+              columnGap: wrappedLabel !== undefined ? 0 : undefined,
               justifyContent: side ? 'flex-start' : undefined,
             }}
             onPress={() => props.onClick?.(item.seriesName)}

@@ -37,7 +37,13 @@ import {
   TitleProps,
 } from '../../../types/index.js';
 import { WrappedLabels } from '../../Legend/Coverage/LegendWrapping.story.js';
-import { AlignedRows, ContextMenu, Page, SharedLegendExample } from '../../Legend/Coverage/StandaloneLegend.story.js';
+import {
+  AlignedRows,
+  ContextMenu,
+  Page,
+  PaginatedLegendExample,
+  SharedLegendExample,
+} from '../../Legend/Coverage/StandaloneLegend.story.js';
 import {
   Variation,
   VariationDashboard,
@@ -699,7 +705,15 @@ const legendVariations: Variation[] = [
     coverage: ['Legend.labelWrap'],
     render: () => <WrappedLabels {...WrappedLabels.args} />,
   },
-
+  {
+    id: 'legend-standalone-paginated',
+    title: 'Measured standalone pages',
+    description: 'Chooses preferred columns from measured labels, wraps text, and limits pages to two rows.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.preferredColumns', 'Legend.maxRows', 'Legend.labelWrap', 'Legend.onPagesChange'],
+    render: () => <PaginatedLegendExample />,
+  },
   {
     id: 'legend-standalone-columns',
     title: 'Aligned standalone columns',
@@ -1024,7 +1038,10 @@ const chartPopoverCoverage: SiblingCoverage<ChartPopoverProps> = {
 };
 
 const legendCoverage: SiblingCoverage<LegendProps> = {
-  labelWrap: ['legend-wrapped-labels'],
+  preferredColumns: ['legend-standalone-paginated'],
+  maxRows: ['legend-standalone-paginated'],
+  labelWrap: ['legend-standalone-paginated', 'legend-wrapped-labels'],
+  onPagesChange: ['legend-standalone-paginated'],
   items: ['legend-standalone'],
   hiddenSeries: ['legend-standalone'],
   align: ['legend-standalone-side'],
