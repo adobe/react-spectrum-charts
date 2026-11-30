@@ -168,7 +168,7 @@ export const addInspectSignals = (signals: Signal[], markOptions: InspectParentO
       }
     }
 
-    if (['scatter', 'line'].includes(markOptions.markType)) {
+    if (['scatter', 'line', 'area'].includes(markOptions.markType)) {
       update = `datum.${update}`;
       markName += '_voronoi';
     }

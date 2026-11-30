@@ -37,7 +37,14 @@ import {
   isHighlightedByGroup,
 } from '../chartInspect/chartInspectUtils.js';
 import { addTimeTransform, getFilteredTableData, getTableData, getTransformSort } from '../data/dataUtils.js';
-import { getInteractiveMarkName, getSeriesFacet, hasInspect, hasPopover, isInteractive } from '../marks/markUtils.js';
+import {
+  getInteractiveMarkName,
+  getSeriesFacet,
+  getVoronoiPath,
+  hasInspect,
+  hasPopover,
+  isInteractive,
+} from '../marks/markUtils.js';
 import { getMetricRanges } from '../metricRange/metricRangeUtils.js';
 import { addContinuousDimensionScale, addFieldToFacetScaleDomain, addMetricScale } from '../scale/scaleSpecBuilder.js';
 import { getDualAxisScaleNames } from '../scale/scaleUtils.js';
@@ -58,7 +65,7 @@ import {
   ScSpec,
   ScaleType,
 } from '../types/index.js';
-import { getAreaOverlayData, getAreaOverlayMarks } from './areaOverlayUtils.js';
+import { getAreaOverlayData, getAreaOverlayMarks, getAreaTopInPlotExpr } from './areaOverlayUtils.js';
 import { getAreaMark, getAreaYEncoding, getX } from './areaUtils.js';
 
 export const addArea = produce<
@@ -200,6 +207,17 @@ export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) =>
   }
   addInspectData(data, areaOptions, false);
   data.push(...getAreaOverlayData(areaOptions));
+  if (isInteractive(areaOptions)) {
+    const excludeDataKeys = areaOptions.chartInspects[0]?.excludeDataKeys ?? [];
+    data.push({
+      name: `${name}_hoverPoints`,
+      source: FILTERED_TABLE,
+      transform: [
+        ...excludeDataKeys.map((key) => ({ type: 'filter' as const, expr: `!datum[${JSON.stringify(key)}]` })),
+        { type: 'filter', expr: getAreaTopInPlotExpr(areaOptions) },
+      ],
+    });
+  }
 });
 
 export const getAreaHighlightedData = (
@@ -241,12 +259,13 @@ export const addSignals = produce<Signal[], [AreaSpecOptions]>((signals, areaOpt
     }
   }
   if (!isInteractive(areaOptions)) return;
-  addHoveredItemSignal(signals, name, undefined, 1, chartInspects[0]?.excludeDataKeys);
-  addHighlightedItemEvents(signals, name);
+  // datum.datum because the voronoi mark uses datumOrder=2
+  addHoveredItemSignal(signals, name, `${name}_voronoi`, 2, chartInspects[0]?.excludeDataKeys);
+  addHighlightedItemEvents(signals, `${name}_voronoi`);
   if (isHighlightedByGroup(areaOptions)) {
-    signals.push(getControlledHoveredGroupSignal(name));
+    signals.push(getControlledHoveredGroupSignal(name, `${name}_voronoi`));
   } else {
-    signals.push(getControlledHoveredIdSignal(name));
+    signals.push(getControlledHoveredIdSignal(name, `${name}_voronoi`));
   }
   addInspectSignals(signals, areaOptions);
 });
@@ -361,10 +380,42 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
       metricStart,
     }),
     ...getAreaOverlayMarks(areaOptions),
-    ...getHoverMarks(areaOptions)
+    ...getHoverMarks(areaOptions),
+    ...getAreaVoronoiMarks(areaOptions)
   );
   return marks;
 });
+
+/**
+ * Hovers the nearest top-edge point anywhere in the plot, like Line, so thin or overlapped areas stay reachable.
+ * @param areaOptions
+ * @returns Mark[]
+ */
+const getAreaVoronoiMarks = (areaOptions: AreaSpecOptions): Mark[] => {
+  const { name, dimension, scaleType } = areaOptions;
+  if (!isInteractive(areaOptions)) return [];
+  return [
+    {
+      name: `${name}_pointsForVoronoi`,
+      type: 'symbol',
+      from: { data: `${name}_hoverPoints` },
+      interactive: false,
+      encode: {
+        enter: {
+          fill: { value: 'transparent' },
+          stroke: { value: 'transparent' },
+          // zero-size points keep the voronoi sites from changing the autosized plot
+          size: { value: 0 },
+        },
+        update: {
+          x: getX(scaleType, dimension),
+          y: getAreaYEncoding(areaOptions, getHoverPointMetric(areaOptions)),
+        },
+      },
+    },
+    getVoronoiPath(areaOptions, `${name}_pointsForVoronoi`),
+  ];
+};
 
 /**
  * Gets the field for the top edge of the area, used to position hover and anchor points.

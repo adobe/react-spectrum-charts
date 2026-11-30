@@ -60,6 +60,7 @@ import {
   getVegaSymbolSizeFromRscSymbolSize,
 } from '../specUtils.js';
 import {
+  AreaSpecOptions,
   BarSpecOptions,
   ChartActionBarOptions,
   ChartInspectOptions,
@@ -415,7 +416,10 @@ export const getPointsForVoronoi = (
  * @param dataSource name of the point data source the voronoi is based on
  * @returns PathMark
  */
-export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions, dataSource: string): PathMark => {
+export const getVoronoiPath = (
+  markOptions: AreaSpecOptions | LineMarkOptions | ScatterSpecOptions,
+  dataSource: string
+): PathMark => {
   const { chartPopovers, chartInspects, name: markName } = markOptions;
   const chartActionBars = 'chartActionBars' in markOptions ? markOptions.chartActionBars : undefined;
   const hasOnClick = 'hasOnClick' in markOptions && markOptions.hasOnClick;

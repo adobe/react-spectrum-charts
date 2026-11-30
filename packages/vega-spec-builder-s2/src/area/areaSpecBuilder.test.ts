@@ -283,8 +283,8 @@ describe('areaSpecBuilder', () => {
       expect(signals).toHaveLength(defaultSignals.length + 2);
       const hoverSignal = signals.find((signal) => signal.name === `${defaultAreaOptions.name}_${HOVERED_ITEM}`);
       expect(hoverSignal).toBeDefined();
-      expect(hoverSignal?.on?.[0]).toHaveProperty('events', '@area0:mouseover');
-      expect(hoverSignal?.on?.[0]).toHaveProperty('update', '(datum.excludeFromTooltip) ? null : datum');
+      expect(hoverSignal?.on?.[0]).toHaveProperty('events', '@area0_voronoi:mouseover');
+      expect(hoverSignal?.on?.[0]).toHaveProperty('update', '(datum.datum.excludeFromTooltip) ? null : datum.datum');
     });
 
     test('should add on event to CONTROLLED_HIGHLIGHTED_ITEM signal if highlightedItem is defined and there is an inspect on the area', () => {
@@ -299,6 +299,8 @@ describe('areaSpecBuilder', () => {
       expect(signals[0].on).toHaveLength(1);
       expect(signals.at(-2)).toHaveProperty('name', `${defaultAreaOptions.name}_${HOVERED_ITEM}`);
       expect(signals.at(-1)).toHaveProperty('name', `${defaultAreaOptions.name}_controlledHoveredId`);
+      // the voronoi covers the fill, so leaving it must clear the inspect-driven hover
+      expect(signals.at(-1)?.on).toEqual([{ events: '@area0_voronoi:mouseout', update: 'null' }]);
     });
   });
 
@@ -530,6 +532,51 @@ describe('areaSpecBuilder', () => {
         }
       }
     );
+
+    test('hovers the nearest point so near-zero areas stay reachable', async () => {
+      const rows = [
+        { x: 1, series: 'A', value: 100, low: 0 },
+        { x: 2, series: 'A', value: 100, low: 0 },
+        { x: 1, series: 'B', value: 1, low: 0 },
+        { x: 2, series: 'B', value: null, low: null },
+      ];
+      const spec = buildSpec({
+        marks: [
+          {
+            markType: 'area',
+            dimension: 'x',
+            scaleType: 'linear',
+            metricStart: 'low',
+            metricEnd: 'value',
+            chartInspects: [{}],
+          },
+        ],
+      });
+      const view = new View(parse(spec, getChartConfig(undefined, 'light')), { renderer: 'none' })
+        .width(600)
+        .height(400)
+        .insert(TABLE, rows);
+      try {
+        await view.runAsync();
+        type VoronoiCell = { datum: { datum: Record<string, unknown> }; bounds: { y1: number } };
+        type SceneNode = { name?: string; items: (SceneNode & VoronoiCell)[] };
+        const findScene = (scene: SceneNode, name: string): SceneNode | undefined =>
+          scene.name === name ? scene : scene.items?.map((item) => findScene(item, name)).find(Boolean);
+        const { root } = view.scenegraph() as unknown as { root: SceneNode };
+        const cells = findScene(root, 'area0_voronoi')?.items ?? [];
+        // null tops get no cell
+        expect(cells.map(({ datum }) => [datum.datum.series, datum.datum.x])).toEqual([
+          ['A', 1],
+          ['A', 2],
+          ['B', 1],
+        ]);
+        const nearZero = cells.find(({ datum }) => datum.datum.series === 'B');
+        // B's fill is a sliver at the bottom, but its cell reaches halfway up to A
+        expect(nearZero?.bounds.y1).toBeLessThanOrEqual(view.scale('yLinear')(51));
+      } finally {
+        view.finalize();
+      }
+    });
 
     test.each([
       { label: 'shared axis', dualMetricAxis: false, withAxes: true },
