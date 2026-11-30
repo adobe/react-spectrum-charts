@@ -464,6 +464,21 @@ const childVariations: Variation[] = [
     ),
   },
   {
+    id: 'inspect-boundaries',
+    title: 'Inspect at plot boundaries',
+    description: 'Hover either endpoint peak: the plot stays fixed and the hover point remains visible.',
+    dataset: 'single',
+    usesDashboardDataset: false,
+    coverage: ['ChartInspect.children'],
+    render: () => (
+      <AreaVariationChart
+        data={singleAreaData.slice(0, 3).map((datum, index) => ({ ...datum, value: index === 1 ? 50 : 100 }))}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+      </AreaVariationChart>
+    ),
+  },
+  {
     id: 'inspect-highlight-series',
     title: 'Inspect highlights series',
     description: 'Hovering keeps the hovered series emphasized and fades the others.',
@@ -971,7 +986,7 @@ export const AreaDashboard = (): ReactElement => (
 );
 
 const areaCoverage: PropCoverage<AreaProps> = {
-  children: ['inspect-default', 'popover-default', 'inspect-and-popover'],
+  children: ['inspect-default', 'inspect-boundaries', 'popover-default', 'inspect-and-popover'],
   color: ['defaults', 'stacked', 'color-custom-key', 'band-multi'],
   dimension: ['defaults', 'dimension-date-string', 'scale-linear', 'scale-point'],
   dualMetricAxis: ['defaults', 'dual-metric-axis'],
@@ -986,7 +1001,7 @@ const areaCoverage: PropCoverage<AreaProps> = {
 };
 
 const chartInspectCoverage: PropCoverage<ChartInspectProps> = {
-  children: ['inspect-default', 'named-inspect', 'inspect-band', 'inspect-and-popover'],
+  children: ['inspect-default', 'inspect-boundaries', 'named-inspect', 'inspect-band', 'inspect-and-popover'],
   excludeDataKeys: ['inspect-exclude-keys'],
   highlightBy: ['inspect-default', 'inspect-highlight-series', 'inspect-highlight-dimension', 'inspect-highlight-keys'],
   targets: ['inspect-default', 'inspect-target-dimension-area'],
