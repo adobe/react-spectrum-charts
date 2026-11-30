@@ -248,6 +248,47 @@ const baseAreaVariations: Variation[] = [
     ),
   },
   {
+    id: 'anomalies',
+    title: 'Confidence range and anomalies',
+    description:
+      'Hover a series for its confidence band; hollow points mark anomalies. Hide series to show the last band automatically.',
+    dataset: 'standard',
+    coverage: ['metricRanges', 'staticPoint=isAnomaly', 'staticPointStyle=hollow', 'Legend.isToggleable=true'],
+    render: () => (
+      <AreaVariationChart
+        data={(data) =>
+          data.map((row, index) => ({
+            ...row,
+            baseline: 0,
+            expected: row.value == null ? null : row.value * 0.9,
+            lower: row.value == null ? null : row.value * 0.7,
+            upper: row.value == null ? null : row.value * 1.1,
+            isAnomaly: index % 4 === 0,
+          }))
+        }
+        areaProps={{
+          metricStart: 'baseline',
+          metricEnd: 'value',
+          metricRanges: [
+            {
+              metric: 'expected',
+              metricStart: 'lower',
+              metricEnd: 'upper',
+              displayOnHover: true,
+              scaleAxisToFit: true,
+              lineType: 'shortDash',
+            },
+          ],
+          staticPoint: 'isAnomaly',
+          staticPointStyle: 'hollow',
+        }}
+        legend={() => <Legend isToggleable />}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+      </AreaVariationChart>
+    ),
+  },
+  {
     id: 'metric-previous',
     title: 'Custom metric',
     description: 'Stacks the `previous` field (80% of value) instead of `value`.',
@@ -993,11 +1034,14 @@ const areaCoverage: PropCoverage<AreaProps> = {
   metric: ['defaults', 'metric-previous', 'two-areas', 'negative', 'gaps-stacked'],
   metricEnd: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
   metricStart: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
+  metricRanges: ['anomalies'],
   name: ['defaults', 'named-inspect', 'two-areas'],
   opacity: ['defaults', 'opacity-low', 'opacity-full', 'two-areas'],
   order: ['stack-order'],
   padding: ['padding-time', 'padding-point'],
   scaleType: ['defaults', 'scale-linear', 'scale-point', 'padding-point'],
+  staticPoint: ['anomalies'],
+  staticPointStyle: ['anomalies'],
 };
 
 const chartInspectCoverage: PropCoverage<ChartInspectProps> = {

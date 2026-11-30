@@ -27,12 +27,12 @@ import { getLineMark } from '../line/lineMarkUtils.js';
 import { LineMarkOptions } from '../line/lineUtils.js';
 import { getSeriesFacet } from '../marks/markUtils.js';
 import { getFacetsFromOptions } from '../specUtils.js';
-import { LineSpecOptions, MetricRangeOptions, MetricRangeSpecOptions } from '../types/index.js';
+import { AreaSpecOptions, LineSpecOptions, MetricRangeOptions, MetricRangeSpecOptions } from '../types/index.js';
 
-export type MetricRangeParentOptions = LineSpecOptions;
+export type MetricRangeParentOptions = LineSpecOptions | AreaSpecOptions;
 
 export const getMetricRanges = (markOptions: MetricRangeParentOptions): MetricRangeSpecOptions[] => {
-  return markOptions.metricRanges.map((metricRange, index) =>
+  return (markOptions.metricRanges ?? []).map((metricRange, index) =>
     applyMetricRangeOptionDefaults(metricRange, markOptions.name, index)
   );
 };
@@ -152,7 +152,7 @@ export const getMetricRangeMark = (
  * gets the data source for the metricRange
  * @param markOptions
  */
-export const getMetricRangeData = (markOptions: LineSpecOptions): SourceData[] => {
+export const getMetricRangeData = (markOptions: MetricRangeParentOptions): SourceData[] => {
   const data: SourceData[] = [];
   const metricRanges = getMetricRanges(markOptions);
 
@@ -173,7 +173,19 @@ export const getMetricRangeData = (markOptions: LineSpecOptions): SourceData[] =
         transform: [
           {
             type: 'filter',
-            expr: [hoveredItem, selectedSeries, controlledHighlightedItem, controlledHighlightedSeries]
+            expr: [
+              // ChartInspect hover on Area is driven by controlledHoveredId, which surfaces through highlightedData.
+              ...(markOptions.markType === 'area'
+                ? [
+                    `length(data('${markOptions.name}_visibleSeries')) === 1`,
+                    `indexof(pluck(data('${markOptions.name}_highlightedData'), '${SERIES_ID}'), datum.${SERIES_ID}) > -1`,
+                  ]
+                : []),
+              hoveredItem,
+              selectedSeries,
+              controlledHighlightedItem,
+              controlledHighlightedSeries,
+            ]
               .filter(Boolean)
               .join(' || '),
           },

@@ -215,3 +215,39 @@ DualMetricAxis.args = {
   ...Playground.args,
   dualMetricAxis: true,
 };
+
+export const Anomalies = () => (
+  <Chart
+    data={playgroundTimeSeriesData.map((datum, index) => ({
+      ...datum,
+      baseline: 0,
+      expected: Number((datum as Record<string, unknown>).value) * 0.9,
+      lower: Number((datum as Record<string, unknown>).value) * 0.7,
+      upper: Number((datum as Record<string, unknown>).value) * 1.1,
+      isAnomaly: index % 4 === 0,
+    }))}
+    height={400}
+  >
+    <Axis position="bottom" labelFormat="time" />
+    <Axis position="left" grid />
+    <Area
+      metricStart="baseline"
+      metricEnd="value"
+      metricRanges={[
+        {
+          metric: 'expected',
+          metricStart: 'lower',
+          metricEnd: 'upper',
+          displayOnHover: true,
+          scaleAxisToFit: true,
+          lineType: 'shortDash',
+        },
+      ]}
+      staticPoint="isAnomaly"
+      staticPointStyle="hollow"
+    >
+      <ChartInspect>{renderInspectContent(['series', 'datetime', 'value', 'expected'])}</ChartInspect>
+    </Area>
+    <Legend isToggleable />
+  </Chart>
+);

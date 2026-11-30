@@ -10,6 +10,7 @@ import { DataCode } from '@site/src/components/examples/DataCode';
 import {
   AreaAxisPlayground,
   AreaBandLinePlayground,
+  AreaConfidencePlayground,
   AreaDualAxisPlayground,
   AreaFloatingPlayground,
   AreaGapPlayground,
@@ -123,6 +124,30 @@ its confidence band. Put `Area` before `Line` so the line draws on top.
 <DataCode name="forecastData" />
 
 <AreaBandLinePlayground />
+
+### Confidence ranges and anomaly markers
+
+`metricRanges` adds confidence bands and center lines on the area's own series scales,
+including an independent secondary scale. Each entry names `metricStart`, `metricEnd`, and
+the center-line `metric`; `rangeOpacity`, `lineOpacity`, `lineType`, and `lineWidth` control
+their appearance. Both band bounds must be finite, otherwise the band leaves a gap.
+
+Set `displayOnHover` to show a band's hovered, selected, or programmatically highlighted
+series. With only one visible series its band shows automatically. Hidden series have no
+overlays. `scaleAxisToFit` includes the range fields in automatic axis domains; an explicit
+`Axis.range` still wins.
+
+`staticPoint={true}` marks every finite, in-bounds point on the top edge.
+Use a field name such as `staticPoint="isAnomaly"` to mark only points with a truthy flag.
+`staticPointStyle="hollow"` draws a background-colored center; the default is `solid`.
+Area displays supplied anomaly data, not a statistical anomaly detector.
+
+<AreaConfidencePlayground />
+
+Range values must already use **plotted coordinates**. Normalize them with the same
+transformation as their series, and supply any stacking offsets yourself.
+For unstacked anomaly charts, set `metricStart` to a zero-valued field and `metricEnd`
+to the observed value, then provide expected values and confidence bounds in `metricRanges`.
 
 ## Scale types
 

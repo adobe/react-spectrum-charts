@@ -435,6 +435,103 @@ describe('areaSpecBuilder', () => {
     });
 
     test.each([
+      { dualMetricAxis: false, rescale: false },
+      { dualMetricAxis: false, rescale: true },
+      { dualMetricAxis: true, rescale: false },
+      { dualMetricAxis: true, rescale: true },
+    ])(
+      'draws anomaly ranges and hollow points (dual: $dualMetricAxis, rescale: $rescale)',
+      async ({ dualMetricAxis, rescale }) => {
+        const rows = [
+          { x: 1, series: 'A', value: 10, low: 0, expected: 8, lower: 4, upper: 12, anomaly: true },
+          { x: 2, series: 'A', value: 20, low: 0, expected: 17, lower: null, upper: 25 },
+          { x: 3, series: 'A', value: null, low: null, expected: null, lower: null, upper: null },
+          { x: 1, series: 'B', value: 100, low: 0, expected: 90, lower: 50, upper: 150 },
+          { x: 2, series: 'B', value: 200, low: 0, expected: 180, lower: 130, upper: 300, anomaly: true },
+        ];
+        const spec = buildSpec({
+          marks: [
+            {
+              markType: 'area',
+              dimension: 'x',
+              scaleType: 'linear',
+              metricStart: 'low',
+              metricEnd: 'value',
+              dualMetricAxis,
+              staticPoint: 'anomaly',
+              staticPointStyle: 'hollow',
+              chartInspects: [{}],
+              metricRanges: [
+                {
+                  metric: 'expected',
+                  metricStart: 'lower',
+                  metricEnd: 'upper',
+                  lineOpacity: 0.5,
+                  displayOnHover: true,
+                  scaleAxisToFit: rescale,
+                },
+              ],
+            },
+          ],
+          axes: [{ position: 'left' }, ...(dualMetricAxis ? [{ position: 'right' as const }] : [])],
+          legends: [{ position: 'top', isToggleable: true }],
+        });
+        spec.autosize = { type: 'fit', contains: 'padding', resize: true };
+        const view = new View(parse(spec, getChartConfig(undefined, 'light')), { renderer: 'none' })
+          .width(600)
+          .height(400)
+          .insert(TABLE, rows);
+        try {
+          await view.runAsync();
+          const rangeData = 'area0MetricRange0_highlightedData';
+          expect(view.data(rangeData)).toHaveLength(0);
+          expect(view.data('area0_staticPointData')).toHaveLength(2);
+          if (dualMetricAxis) {
+            expect(view.scale('yLinearPrimary').domain().at(-1)).toBe(rescale ? 26 : 20);
+            expect(view.scale('yLinearSecondary').domain().at(-1)).toBe(rescale ? 300 : 200);
+          } else {
+            expect(view.scale('yLinear').domain().at(-1)).toBe(rescale ? 300 : 200);
+          }
+          const beforeHover = [view.signal('width'), view.signal('height')];
+          const point = view.data(FILTERED_TABLE).find((row) => row.series === 'A' && row.x === 1);
+          // ChartInspect hover only sets controlledHoveredId; the fill's hoveredItem stays empty.
+          await view.signal('area0_controlledHoveredId', point[MARK_ID]).runAsync();
+          expect(view.data(rangeData).every((row) => row.series === 'A')).toBe(true);
+          expect(view.data(rangeData)).toHaveLength(3);
+          const svg = await view.toSVG();
+          expect(svg).toContain('area0MetricRange0_line');
+          expect(svg).not.toMatch(/NaN|Infinity/);
+          expect([view.signal('width'), view.signal('height')]).toEqual(beforeHover);
+          type SceneNode = { name?: string; items: SceneNode[]; defined?: boolean; fill?: string; y?: number };
+          const findScene = (scene: SceneNode, name: string): SceneNode | undefined =>
+            scene.name === name ? scene : scene.items?.map((item) => findScene(item, name)).find(Boolean);
+          const { root } = view.scenegraph() as unknown as { root: SceneNode };
+          const band = findScene(root, 'area0MetricRange0_area');
+          const expected = findScene(root, 'area0MetricRange0_line');
+          expect(band?.items.map((item) => item.defined)).toEqual([true, false, false]);
+          expect(expected?.items.map((item) => item.defined)).toEqual([true, true, false]);
+          expect(expected?.items[0].y).toBe(view.scale(dualMetricAxis ? 'yLinearPrimary' : 'yLinear')(8));
+          const markers = findScene(root, 'area0_staticPoints');
+          expect(markers?.items.map((item) => item.fill)).toEqual(['white', 'white']);
+          await view.signal('area0_controlledHoveredId', null).runAsync();
+          expect(view.data(rangeData)).toHaveLength(0);
+          await view.signal('hiddenSeries', ['A']).runAsync();
+          expect(view.data(rangeData)).toHaveLength(2);
+          expect(view.data(rangeData).every((row) => row.series === 'B')).toBe(true);
+          expect(view.data('area0_staticPointData')).toHaveLength(1);
+          expect(findScene(root, 'area0MetricRange0_line')?.items[0].y).toBe(
+            view.scale(dualMetricAxis ? 'yLinearSecondary' : 'yLinear')(90)
+          );
+          await view.signal('hiddenSeries', ['A', 'B']).runAsync();
+          expect(view.data(rangeData)).toHaveLength(0);
+          expect(view.data('area0_staticPointData')).toHaveLength(0);
+        } finally {
+          view.finalize();
+        }
+      }
+    );
+
+    test.each([
       { label: 'shared axis', dualMetricAxis: false, withAxes: true },
       { label: 'dual axes', dualMetricAxis: true, withAxes: true },
       { label: 'shared axis without axes', dualMetricAxis: false, withAxes: false },
