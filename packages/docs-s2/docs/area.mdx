@@ -229,8 +229,10 @@ Add `ChartInspect` as a child of `Area` to show details on hover and `ChartPopov
 details on click. Both take a function as children that receives the hovered point and returns
 the content. Without children, they highlight the area but show no content.
 
-Hovering follows the nearest dimension value: it adds a point on the top edge of the hovered
-series, draws a vertical rule, and fades the other series. `highlightBy` on `ChartInspect`
+Hovering anywhere in the plot targets the nearest point on a series' top edge, like `Line`, so
+thin or overlapped areas stay reachable. It adds a point on the top edge of the hovered series,
+draws a vertical rule, and fades the other series. Null values and points outside the plot can't
+be hovered. `highlightBy` on `ChartInspect`
 changes what stays highlighted:
 
 - `item` (default): the hovered point, with a rule.
