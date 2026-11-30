@@ -338,6 +338,7 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
           opacity,
           scaleType,
         }),
+        ...getAreaHighlightBoundsMarks(areaOptions, `${name}_group`),
         ...getAnchorPointMark(areaOptions),
       ],
     },
@@ -390,6 +391,24 @@ const getAnchorPointMark = (areaOptions: AreaSpecOptions): Mark[] => {
   ];
 };
 
+// Reserve the anchor's extent inside series groups too, so hovering cannot move a top legend.
+const getAreaHighlightBoundsMarks = (areaOptions: AreaSpecOptions, name: string): Mark[] => {
+  // Keep opacity nonzero so Vega includes stroke width in the reserved bounds.
+  return (isInteractive(areaOptions) || areaOptions.highlightedItem !== undefined ? [0, 1] : []).map((edge) => ({
+    name: `${name}_highlightBounds${edge}`,
+    type: 'symbol',
+    interactive: false,
+    encode: {
+      update: {
+        x: edge ? { signal: 'width' } : { value: 0 },
+        y: edge ? { signal: 'height' } : { value: 0 },
+        stroke: { value: 'transparent' },
+        fill: { value: 'transparent' },
+      },
+    },
+  }));
+};
+
 /**
  * returns a circle symbol and a rule on the hovered/selected point
  */
@@ -430,7 +449,7 @@ const getHoverMarks = (areaOptions: AreaSpecOptions): Mark[] => {
       },
     },
   });
-  return highlightMarks;
+  return [...getAreaHighlightBoundsMarks(areaOptions, name), ...highlightMarks];
 };
 
 /**

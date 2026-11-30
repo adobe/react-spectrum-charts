@@ -39,7 +39,7 @@ import { getExpressionFunctions } from '../expressionFunctions/expressionFunctio
 import { getSeriesFacet } from '../marks/markUtils.js';
 import { getGenericValueSignal } from '../signal/signalSpecBuilder.js';
 import { defaultSignals } from '../specTestUtils.js';
-import { initializeSpec } from '../specUtils.js';
+import { getChartConfig, initializeSpec } from '../specUtils.js';
 import { AreaSpecOptions, ScSpec } from '../types/index.js';
 import {
   addArea,
@@ -432,6 +432,102 @@ describe('areaSpecBuilder', () => {
       Object.entries(getExpressionFunctions()).forEach(([name, fn]) => expressionFunction(name, fn));
       expressionFunction('rscContainerWidth', () => 480);
     });
+
+    test.each([
+      { label: 'shared axis', dualMetricAxis: false, withAxes: true },
+      { label: 'dual axes', dualMetricAxis: true, withAxes: true },
+      { label: 'shared axis without axes', dualMetricAxis: false, withAxes: false },
+      { label: 'dual scales without axes', dualMetricAxis: true, withAxes: false },
+      { label: 'custom symbol size', dualMetricAxis: false, withAxes: true, symbol: { size: 400, strokeWidth: 6 } },
+      { label: 'floating band', dualMetricAxis: false, withAxes: true, floating: true },
+      { label: 'shared axis with top legend', dualMetricAxis: false, withAxes: true, withLegend: true },
+      { label: 'dual axes with top legend', dualMetricAxis: true, withAxes: true, withLegend: true },
+      {
+        label: 'floating band with top legend',
+        dualMetricAxis: true,
+        withAxes: true,
+        floating: true,
+        withLegend: true,
+      },
+      {
+        label: 'Unstacked time Area with top legend',
+        dualMetricAxis: true,
+        withAxes: true,
+        withLegend: true,
+        unstacked: true,
+      },
+    ])(
+      'keeps the plot size stable at plot boundaries ($label)',
+      async ({ dualMetricAxis, withAxes, symbol, floating, withLegend, unstacked }) => {
+        const spec = buildSpec({
+          marks: [
+            {
+              markType: 'area',
+              dimension: 'x',
+              scaleType: unstacked ? 'time' : 'linear',
+              dualMetricAxis,
+              chartInspects: [{}],
+              ...(unstacked
+                ? { metricStart: 'low', metricEnd: 'value' }
+                : floating
+                ? { metricStart: 'low', metricEnd: 'high' }
+                : {}),
+            },
+          ],
+          axes: unstacked
+            ? [
+                { position: 'bottom', labelFormat: 'time', granularity: 'day', grid: true },
+                { position: 'left', grid: true, range: [0, 247] },
+                { position: 'right', range: [0, 3] },
+              ]
+            : withAxes
+            ? [{ position: 'left' }, ...(dualMetricAxis ? [{ position: 'right' as const }] : [])]
+            : [],
+          legends: withLegend ? [{ position: 'top', isToggleable: false }] : [],
+        });
+        spec.autosize = { type: 'fit', contains: 'padding', resize: true };
+        const config = getChartConfig(undefined, 'light');
+        if (symbol) config.symbol = { ...config.symbol, ...symbol };
+        const view = new View(parse(spec, config), { renderer: 'none' })
+          .width(600)
+          .height(400)
+          .insert(
+            TABLE,
+            structuredClone(data).map((row) => ({
+              ...row,
+              ...(row.series === 'B' && row.x === 2 ? { value: 247 } : {}),
+              ...(unstacked ? { low: 0, x: Date.UTC(2025, 0, row.x) } : {}),
+            }))
+          );
+        try {
+          await view.runAsync();
+          const size = [view.signal('width'), view.signal('height')];
+          const points = view.data(FILTERED_TABLE);
+          const top = unstacked ? 'value' : floating ? 'high' : 'value1';
+          const yPositions = points.map((point) => {
+            let scale = 'yLinear';
+            if (dualMetricAxis) {
+              scale = point[SERIES_ID] === view.signal('lastRscSeriesId') ? 'yLinearSecondary' : 'yLinearPrimary';
+            }
+            return view.scale(scale)(point[top]);
+          });
+          expect(Math.min(...yPositions)).toBe(0);
+          for (const point of points) {
+            await view
+              .signal('area0_hoveredItem', point)
+              .signal('area0_controlledHoveredId', point[MARK_ID])
+              .runAsync();
+            expect(view.data('area0_highlightedData')).toHaveLength(1);
+            expect([view.signal('width'), view.signal('height')]).toEqual(size);
+            await view.signal('area0_hoveredItem', null).signal('area0_controlledHoveredId', null).runAsync();
+            expect(view.data('area0_highlightedData')).toHaveLength(0);
+            expect([view.signal('width'), view.signal('height')]).toEqual(size);
+          }
+        } finally {
+          view.finalize();
+        }
+      }
+    );
 
     test.each(['linear', 'time', 'point'] as const)(
       'stacks only the primary series and preserves axis assignment after hiding series (%s)',

@@ -3,4 +3,4 @@
 '@spectrum-charts/vega-spec-builder-s2': minor
 ---
 
-Add dual y-axis support to Area, with an independent scale for the last series.
+Add dual y-axis support to Area, with an independent scale for the last series. Keep the plot size stable when hovering points at its edges.
