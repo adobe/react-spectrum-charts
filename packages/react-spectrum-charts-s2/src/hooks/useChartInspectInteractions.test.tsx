@@ -237,3 +237,59 @@ describe('useChartInspectInteractions - dimension area', () => {
     expect(mockData).not.toHaveBeenCalled();
   });
 });
+
+describe('useChartInspectInteractions - line series list', () => {
+  const lineRows = [
+    { datetime: 1, series: 'a', rscSeriesId: 'a', value: 5 },
+    { datetime: 1, series: 'b', rscSeriesId: 'b', value: 20 },
+    { datetime: 1, series: 'c', rscSeriesId: 'c', value: 12 },
+    { datetime: 2, series: 'a', rscSeriesId: 'a', value: 99 },
+  ];
+  const line = { colorKey: 'series', dimensionKey: 'datetime', metricKey: 'value', scaleType: 'linear' as const };
+  const lineValue = { ...baseValue, ...lineRows[0] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockData.mockReturnValue(lineRows);
+    mockSignal.mockImplementation((name: string) => (name === 'hiddenSeries' ? ['c'] : undefined));
+    const context = makeContext();
+    mockUseChartContext.mockReturnValue({
+      ...context,
+      chartView: { current: { ...context.chartView.current, scale: () => (series: string) => (series === 'b' ? '#ff0000' : '#00ff00') } },
+    } as unknown as ReturnType<typeof useChartContext>);
+  });
+
+  test('ranks the visible rows at the hovered dimension into GROUP_DATA', () => {
+    mockUseChartInspects.mockReturnValue([{ ...defaultInspect, highlightBy: 'dimension', line }]);
+    callFormatTooltip({ ...lineValue });
+    expect(mockCallback).toHaveBeenCalledWith(expect.objectContaining({ [GROUP_DATA]: [lineRows[1], lineRows[0]] }));
+  });
+
+  test('leaves hidden series out of other highlight groups', () => {
+    const groupKey = `line0_${GROUP_ID}`;
+    mockData.mockReturnValue(lineRows.map((row) => ({ ...row, [groupKey]: 'g' })));
+    mockUseChartInspects.mockReturnValue([{ ...defaultInspect, highlightBy: 'series', line }]);
+    callFormatTooltip({ ...lineValue, [groupKey]: 'g' });
+    const [[datum]] = mockCallback.mock.calls as unknown as [[Record<string, { series: string }[]>]];
+    expect(datum[GROUP_DATA].map(({ series }) => series)).toStrictEqual(['a', 'b', 'a']);
+  });
+
+  test('renders the series list without children', () => {
+    mockUseChartInspects.mockReturnValue([
+      { ...defaultInspect, callback: undefined, highlightBy: 'dimension', line, showLineSeriesList: true },
+    ]);
+    const html = callFormatTooltip({ ...lineValue }) ?? '';
+    expect(html).toContain('rsc-line-series-list');
+    expect(html.indexOf('>b<')).toBeLessThan(html.indexOf('>a<'));
+    expect(html).not.toContain('>c<');
+    expect(html).toContain('background-color: rgb(255, 0, 0)');
+    expect(mockCallback).not.toHaveBeenCalled();
+  });
+
+  test('leaves hidden series out of a dimension area group', () => {
+    const callback = jest.fn(() => null);
+    mockUseChartInspects.mockReturnValue([{ ...defaultInspect, callback, name: 'bar0', targets: ['dimensionArea'] }]);
+    callFormatTooltip({ [COMPONENT_NAME]: `bar0_${DIMENSION_HOVER_AREA}`, dimension: 'datetime', datetime: 1 });
+    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ [GROUP_DATA]: [lineRows[0], lineRows[1]] }));
+  });
+});

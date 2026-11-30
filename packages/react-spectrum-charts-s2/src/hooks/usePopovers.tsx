@@ -13,17 +13,22 @@ import { createElement, useMemo } from 'react';
 
 import { ChartPopover } from '../components/ChartPopover/index.js';
 import { Donut } from '../components/Donut/index.js';
+import { Line } from '../components/Line/index.js';
+import { DefaultLineContent, getDefaultLineContent } from '../components/Line/LineSeriesList.js';
 import { DefaultDonutContent, getDefaultDonutContent } from '../components/Donut/DonutDialogContent.js';
-import { ChartChildElement, ChartPopoverElement, ChartPopoverProps, DonutElement } from '../types/index.js';
+import { ChartChildElement, ChartPopoverElement, ChartPopoverProps, DonutElement, LineElement } from '../types/index.js';
 import { getAllElements, getAllMarkElements } from '../utils/index.js';
 import { ChartContainer } from './ChartContainer.js';
 
 type MappedPopover = { name: string; element: ChartPopoverElement; parent?: string };
 type MappedDonut = { name: string; element: DonutElement };
+type MappedLine = { name: string; element: LineElement };
 
 export type PopoverDetail = {
   chartPopoverProps: ChartPopoverProps;
   defaultDonutContent?: DefaultDonutContent;
+  /** Line whose visible series the popover lists when it has no children */
+  defaultLineContent?: DefaultLineContent;
   key: string;
   name: string;
   UNSAFE_highlightBy: ChartPopoverProps['UNSAFE_highlightBy'];
@@ -31,10 +36,11 @@ export type PopoverDetail = {
 };
 
 export default function usePopovers(children: ChartChildElement[]): PopoverDetail[] {
-  const { donutElements, popoverElements } = useMemo(() => {
+  const { donutElements, lineElements, popoverElements } = useMemo(() => {
     const container = createElement(ChartContainer, undefined, children);
     return {
       donutElements: getAllMarkElements(container, Donut, []) as MappedDonut[],
+      lineElements: getAllMarkElements(container, Line, []) as MappedLine[],
       popoverElements: getAllElements(container, ChartPopover, [], undefined, 'Chart') as MappedPopover[],
     };
   }, [children]);
@@ -42,21 +48,29 @@ export default function usePopovers(children: ChartChildElement[]): PopoverDetai
   return useMemo(
     () =>
       popoverElements
-        .filter((popover) => popover.element.props.children || popover.parent === Donut.displayName)
+        .filter(
+          (popover) =>
+            popover.element.props.children ||
+            popover.parent === Donut.displayName ||
+            popover.parent === Line.displayName
+        )
         .map((popover, index) => {
           const donut = donutElements.find(({ name }) => name === popover.name);
+          const line = lineElements.find(({ name }) => name === popover.name);
           return {
             chartPopoverProps: popover.element.props,
             defaultDonutContent:
               donut && !popover.element.props.children
                 ? getDefaultDonutContent(donut.name, donut.element.props)
                 : undefined,
+            defaultLineContent:
+              line && !popover.element.props.children ? getDefaultLineContent(line.element.props) : undefined,
             key: `${popover.name}Popover${index}`,
             name: popover.name,
             UNSAFE_highlightBy: popover.element.props.UNSAFE_highlightBy,
             parent: popover.parent,
           };
         }),
-    [donutElements, popoverElements]
+    [donutElements, lineElements, popoverElements]
   );
 }

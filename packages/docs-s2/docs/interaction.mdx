@@ -70,7 +70,8 @@ example, which uses custom HTML.
   Use it to tell marks apart when a chart has more than one.
 - `rscMarkId` and `rscSeriesId`: the row's ID and series.
 - `rscGroupData`: the rows in the highlighted group, when [`highlightBy`](#highlightby) isn't
-  `'item'` or the inspect is over a [dimension area](#targets).
+  `'item'` or the inspect is over a [dimension area](#targets). Series hidden from the legend are
+  left out.
 
 Other internal fields, like stack offsets on bars, may also appear. Use **raw datum** below to see
 everything a mark passes.
@@ -79,10 +80,11 @@ everything a mark passes.
 
 ### Default content
 
-Only [Donut](./donut.mdx#chartinspect-and-chartpopover) has default content: without children,
-its inspect and popover show the segment's color, name, share of the total, and value. On other
-marks, an inspect or popover without children shows nothing, although the mark still responds to
-the pointer.
+[Donut](./donut.mdx#chartinspect-and-chartpopover) and [Line](./line.mdx#series-values) have
+default content. Without children, a Donut inspect or popover shows the segment's color, name,
+share of the total, and value. A Line inspect or popover lists every visible series at the hovered
+or clicked x value, ranked by value. On other marks, an inspect or popover without children shows
+nothing, although the mark still responds to the pointer.
 
 On `Line`, adding `ChartInspect` turns off the line's built-in hover label, which shows the hovered
 value on the axis.
@@ -109,7 +111,9 @@ While the inspect is visible, the hovered point stays at full opacity and other 
   `['browser', 'os']`.
 
 With any value other than `'item'`, `datum.rscGroupData` holds the rows in the highlighted group,
-so the inspect can summarize them. The example below counts and totals the group.
+so the inspect can summarize them. Rows in series hidden from the legend are left out, and on
+`Line` with `'dimension'` the rows are ranked by value, largest first. The example below counts and
+totals the group.
 
 <InteractionHighlightByPlayground />
 

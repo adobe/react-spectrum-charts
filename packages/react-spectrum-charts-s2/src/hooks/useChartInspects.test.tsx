@@ -13,7 +13,7 @@ import { createElement } from 'react';
 
 import { renderHook } from '@testing-library/react';
 
-import { Bar, ChartInspect, Donut } from '../components/index.js';
+import { Bar, ChartInspect, Donut, Line } from '../components/index.js';
 import { ChartChildElement } from '../types/index.js';
 import useChartInspects from './useChartInspects.js';
 
@@ -53,6 +53,24 @@ describe('useChartInspects', () => {
 
   test('ignores a non-donut child without children', () => {
     expect(run([createElement(Bar, {}, createElement(ChartInspect))])).toHaveLength(0);
+  });
+
+  test('shows the series list for a line inspect without children', () => {
+    const [detail] = run([createElement(Line, { color: 'series', metric: 'visits' }, createElement(ChartInspect))]);
+    expect(detail.showLineSeriesList).toBe(true);
+    expect(detail.line).toEqual({
+      colorKey: 'series',
+      colorValue: undefined,
+      dimensionKey: 'datetime',
+      metricKey: 'visits',
+      scaleType: 'time',
+    });
+  });
+
+  test('keeps the line options but not the series list for a line inspect with children', () => {
+    const [detail] = run([createElement(Line, {}, <ChartInspect>{callback}</ChartInspect>)]);
+    expect(detail.showLineSeriesList).toBe(false);
+    expect(detail.line).toHaveProperty('metricKey', 'value');
   });
 
   test('does not add default donut content for non-donut marks', () => {

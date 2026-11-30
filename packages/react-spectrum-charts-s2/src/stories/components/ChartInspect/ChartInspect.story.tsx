@@ -16,7 +16,7 @@ import { StoryFn } from '@storybook/react';
 import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { Chart } from '../../../Chart.js';
-import { Axis, Bar, Legend, Line } from '../../../components/index.js';
+import { Axis, Bar, ChartPopover, Legend, Line } from '../../../components/index.js';
 import { ChartInspect } from '../../../components/ChartInspect/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
 import { browserData } from '../../../storyShared/data/data.js';
@@ -107,6 +107,48 @@ const LineInspectStory: StoryFn<typeof ChartInspect> = (args): ReactElement => {
   );
 };
 
+const channels = [
+  'Organic search',
+  'Paid search',
+  'Email',
+  'Display',
+  'Social',
+  'Referral',
+  'Direct',
+  'Affiliate',
+  'Video',
+  'Push',
+  'SMS',
+  'Podcast',
+  'Partner',
+  'Retargeting',
+  'Native',
+  'Print',
+];
+
+const channelData = channels.flatMap((series, seriesIndex) =>
+  Array.from({ length: 10 }, (_, day) => ({
+    datetime: 1667890800000 + day * 86400000,
+    series,
+    value: Math.round((16 - seriesIndex) * 900 + ((seriesIndex * 37 + day * 53) % 11) * 140),
+  }))
+);
+
+const SeriesValuesStory: StoryFn<typeof ChartInspect> = (args): ReactElement => {
+  const chartProps = useChartProps({ data: channelData, width: 700, height: 400 });
+  return (
+    <Chart {...chartProps}>
+      <Axis position="bottom" baseline ticks labelFormat="time" />
+      <Axis position="left" grid title="Visits" />
+      <Line color="series">
+        <ChartInspect {...args} />
+        <ChartPopover />
+      </Line>
+      <Legend isToggleable defaultHiddenSeries={['Print']} />
+    </Chart>
+  );
+};
+
 interface LineData extends Datum {
   datetime?: number;
   point?: number;
@@ -155,4 +197,9 @@ OnLine.args = {
   ),
 };
 
-export { Basic, ExcludeDataKeys, HighlightBy, Targets, OnLine };
+// No children: lists every visible series at the hovered date, ranked by value; click to keep the list open.
+const SeriesValues = bindWithProps(SeriesValuesStory);
+setControlInclude(SeriesValues as StoryWithParameters, ['highlightBy']);
+SeriesValues.args = { highlightBy: 'dimension' };
+
+export { Basic, ExcludeDataKeys, HighlightBy, Targets, OnLine, SeriesValues };
