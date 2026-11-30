@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data, GroupMark, Mark, View, expressionFunction, parse } from 'vega';
+import { Data, GroupMark, Mark, Scene, View, expressionFunction, parse } from 'vega';
 
 import {
   BACKGROUND_COLOR,
@@ -174,6 +174,7 @@ const defaultSpec = initializeSpec({
       ],
       name: 'area0_group',
       type: 'group',
+      clip: true,
     },
     ...getDefaultHoverMarks({ field: DEFAULT_TRANSFORMED_TIME_DIMENSION, scale: 'xTime' }),
   ],
@@ -528,6 +529,66 @@ describe('areaSpecBuilder', () => {
         }
       }
     );
+
+    test.each([false, true])('clips off-zero Area baselines to the plot (negative values: %s)', async (negative) => {
+      const direction = negative ? -1 : 1;
+      const spec = buildSpec({
+        marks: [
+          {
+            markType: 'area',
+            dimension: 'x',
+            scaleType: 'linear',
+            metricStart: 'low',
+            metricEnd: 'value',
+            dualMetricAxis: true,
+            chartInspects: [{}],
+            chartPopovers: [{}],
+          },
+        ],
+        axes: [
+          { position: 'bottom' },
+          { position: 'left', range: negative ? [-250, -100] : [100, 250] },
+          { position: 'right', range: negative ? [-3, -2] : [2, 3] },
+        ],
+        legends: [{ position: 'top', isToggleable: false }],
+      });
+      spec.autosize = { type: 'fit', contains: 'padding', resize: true };
+      const view = new View(parse(spec, getChartConfig(undefined, 'light')), { renderer: 'none' })
+        .width(600)
+        .height(400)
+        .insert(
+          TABLE,
+          data.map((row) => ({ ...row, low: 0, value: row.value * direction }))
+        );
+      try {
+        await view.runAsync();
+        const size = [view.signal('width'), view.signal('height')];
+        expect(size[1]).toBeGreaterThan(100);
+        const { root } = view.scenegraph() as Scene & { root: Scene };
+        const assertClipped = () => {
+          const group = root.items[0].items.find((mark) => mark.name === 'area0_group');
+          expect(group?.bounds.y1).toBeGreaterThanOrEqual(0);
+          expect(group?.bounds.y2).toBeLessThanOrEqual(view.signal('height'));
+        };
+        assertClipped();
+        for (const point of view.data(FILTERED_TABLE)) {
+          await view.signal('area0_hoveredItem', point).signal('area0_controlledHoveredId', point[MARK_ID]).runAsync();
+          expect(view.data('area0_highlightedData')).toHaveLength(1);
+          expect([view.signal('width'), view.signal('height')]).toEqual(size);
+          assertClipped();
+          await view.signal('area0_hoveredItem', null).signal('area0_controlledHoveredId', null).runAsync();
+          expect([view.signal('width'), view.signal('height')]).toEqual(size);
+        }
+        await view.signal(SELECTED_SERIES, 'A').runAsync();
+        const selection = root.items[0].items.find((mark) => mark.name === 'area0_selectBorder');
+        expect(view.data('area0_selectedDataSeries')).toHaveLength(2);
+        expect(selection?.bounds.y1).toBeGreaterThanOrEqual(0);
+        expect(selection?.bounds.y2).toBeLessThanOrEqual(view.signal('height'));
+        expect([view.signal('width'), view.signal('height')]).toEqual(size);
+      } finally {
+        view.finalize();
+      }
+    });
 
     test.each(['linear', 'time', 'point'] as const)(
       'stacks only the primary series and preserves axis assignment after hiding series (%s)',

@@ -320,6 +320,7 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
     {
       name: `${name}_group`,
       type: 'group',
+      clip: true,
       ...getSeriesFacet(`${name}_facet`, FILTERED_TABLE, color),
       marks: [
         getAreaMark({
@@ -479,6 +480,7 @@ const getSelectedAreaMarks = ({
     {
       name: `${name}_selectBorder`,
       type: 'area',
+      clip: true,
       from: { data: `${name}_selectedDataSeries` },
       interactive: false,
       encode: {
