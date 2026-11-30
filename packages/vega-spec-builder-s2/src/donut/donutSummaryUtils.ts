@@ -36,7 +36,10 @@ import { DonutSpecOptions, DonutSummaryOptions, DonutSummarySpecOptions } from '
 import { getDonutCenterYSignal, getDonutInnerRadiusExpr, getSizeTierValueExpr } from './donutUtils.js';
 import { getTextRuleExpr } from './segmentLabelUtils.js';
 
-type DonutSummaryLayoutOptions = Pick<DonutSummarySpecOptions, 'donutOptions' | 'hideValue' | 'label' | 'delta'>;
+type DonutSummaryLayoutOptions = Pick<
+  DonutSummarySpecOptions,
+  'donutOptions' | 'hideValue' | 'hideLabel' | 'labelGap' | 'label' | 'delta'
+>;
 
 /** Gets the delta font size, hiding semicircle deltas below M. */
 const getSummaryDeltaFontSizeExpr = ({ name, variant }: DonutSpecOptions): string => {
@@ -49,9 +52,12 @@ const getDonutSummaryLayout = (options: DonutSummaryLayoutOptions) => {
   const {
     donutOptions: { name, variant },
     hideValue,
-    label,
+    label: suppliedLabel,
+    hideLabel,
+    labelGap: extraGap = 0,
     delta,
   } = options;
+  const label = hideLabel ? undefined : suppliedLabel;
   const hasDelta = delta !== undefined;
   const valueFont = `${name}_summaryValueFontSize`;
   const labelFont = `${name}_summaryLabelFontSize`;
@@ -64,7 +70,8 @@ const getDonutSummaryLayout = (options: DonutSummaryLayoutOptions) => {
   const valueBaseline = `round(${valueFont} * 0.3)`;
   const nextRowBaseline = `round(${nextRowHeight} * 0.79) - round(${nextRowHeight} * 0.3)`;
   const rowGap = `ceil(${valueFont} * 0.25) + ${valueBaseline} + ${nextRowBaseline} - (${valueFont} + ${nextRowHeight}) / 2`;
-  const valueGap = !hideValue && (label || hasDelta) ? `(${nextRowHeight} > 0 ? ${rowGap} : 0)` : '0';
+  const addedGap = label && extraGap ? ` + ${extraGap}` : '';
+  const valueGap = !hideValue && (label || hasDelta) ? `(${nextRowHeight} > 0 ? ${rowGap}${addedGap} : 0)` : '0';
   const labelGap = label && hasDelta ? `ceil(${deltaFont} * 0.25)` : '0';
   const height =
     [valueHeight, labelHeight, deltaHeight, valueGap, labelGap].filter((part) => part !== '0').join(' + ') || '0';
@@ -122,12 +129,12 @@ const getDonutSummary = (options: DonutSpecOptions): DonutSummarySpecOptions | u
 const applyDonutSummaryPropDefaults = (
   { numberFormat = 'shortNumber', hideValue = false, ...options }: DonutSummaryOptions,
   donutOptions: DonutSpecOptions
-): DonutSummarySpecOptions => ({
-  donutOptions,
-  hideValue,
-  numberFormat,
-  ...options,
-});
+): DonutSummarySpecOptions => {
+  if (options.labelGap !== undefined && (!Number.isFinite(options.labelGap) || options.labelGap < 0)) {
+    throw new Error('DonutSummary labelGap must be a finite nonnegative number.');
+  }
+  return { donutOptions, hideValue, numberFormat, ...options };
+};
 
 /**
  * Gets the data for the donut summary
@@ -180,6 +187,26 @@ export const getDonutSummarySignals = (donutOptions: DonutSpecOptions): Signal[]
     { name: `${name}_summaryValueFontSize`, update: valueFontSize },
     { name: `${name}_summaryLabelFontSize`, update: getSizeTierValueExpr(name, DONUT_SUMMARY_LABEL_FONT_SIZES) },
   ];
+  if (donutSummary.label) {
+    const centered = { ...donutSummary, hideLabel: false };
+    const labelFont = `${name}_summaryLabelFontSize`;
+    const labelLimit = getDonutSummaryTextLimit(centered, labelFont, getDonutSummaryLayout(centered).label);
+    const checks = [
+      `${getDonutInnerRadiusExpr(donutOptions)} >= ${DONUT_SUMMARY_MIN_RADIUS_S2}`,
+      `${labelFont} > 0`,
+      `getLabelWidth(${JSON.stringify(donutSummary.label)}, 700, ${labelFont}) + 16 <= (${labelLimit.signal})`,
+    ];
+    if (!donutSummary.hideValue && donutSummary.valueText !== undefined) {
+      const valueFont = `${name}_summaryValueFontSize`;
+      checks.push(
+        `${valueFont} > 0`,
+        `getLabelWidth(${JSON.stringify(donutSummary.valueText)}, 800, ${valueFont}) <= (${
+          getSummaryValueLimit(centered).signal
+        })`
+      );
+    }
+    signals.push({ name: `${name}_summaryFits`, update: checks.join(' && ') });
+  }
   return signals;
 };
 
@@ -208,7 +235,7 @@ export const getDonutSummaryMarks = (options: DonutSpecOptions): GroupMark[] => 
  * @returns GorupMark
  */
 export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): GroupMark => {
-  const { donutOptions, hideValue, label, delta } = options;
+  const { donutOptions, hideValue, hideLabel, label, delta } = options;
   const groupMark: Mark = {
     type: 'group',
     name: `${donutOptions.name}_summaryGroup`,
@@ -222,7 +249,7 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
       encode: getSummaryValueEncode(options),
     });
   }
-  if (label) {
+  if (label && !hideLabel) {
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_summaryLabel`,
@@ -247,7 +274,7 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
  * @returns GroupMark
  */
 export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions): GroupMark => {
-  const { donutOptions, hideValue, label, delta, valueText } = options;
+  const { donutOptions, hideValue, hideLabel, label, delta, valueText } = options;
   const dataName = valueText !== undefined ? `${donutOptions.name}_summaryData` : `${donutOptions.name}_booleanData`;
   const groupMark: Mark = {
     type: 'group',
@@ -262,7 +289,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
       encode: getSummaryValueEncode(options),
     });
   }
-  if (label) {
+  if (label && !hideLabel) {
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryLabel`,
@@ -410,11 +437,13 @@ export const getSummaryLabelEncode = (
 export const getSummaryDeltaEncode = ({
   donutOptions,
   hideValue,
+  hideLabel,
+  labelGap,
   label,
   delta,
 }: DonutSummarySpecOptions & { delta: number }): Partial<Record<EncodeEntryName, TextEncodeEntry>> => {
   const { colorScheme } = donutOptions;
-  const options = { donutOptions, hideValue, label, delta };
+  const options = { donutOptions, hideValue, hideLabel, labelGap, label, delta };
   const dy = getDonutSummaryLayout(options).delta;
   const fontSize = getSummaryDeltaFontSizeExpr(donutOptions);
   const limit = getDonutSummaryTextLimit(options, fontSize, dy);

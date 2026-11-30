@@ -320,7 +320,30 @@ const baseDonutVariations: Variation[] = [
       </DonutVariationChart>
     ),
   },
-
+  {
+    id: 'summary-label-spacing',
+    title: 'Spaced summary label',
+    description: 'Adds room between the supplied value and its caption.',
+    dataset: 'canonical',
+    coverage: ['DonutSummary.labelGap'],
+    render: () => (
+      <DonutVariationChart>
+        <DonutSummary label="Average time on site" valueText="3m 42s" labelGap={6} />
+      </DonutVariationChart>
+    ),
+  },
+  {
+    id: 'summary-hidden-label',
+    title: 'Summary without caption',
+    description: 'Centers the value while retaining fit reporting for an external caption.',
+    dataset: 'canonical',
+    coverage: ['DonutSummary.hideLabel'],
+    render: () => (
+      <DonutVariationChart>
+        <DonutSummary label="Average time on site" valueText="3m 42s" hideLabel />
+      </DonutVariationChart>
+    ),
+  },
   {
     id: 'summary-positive-delta',
     title: 'Positive summary delta',
@@ -824,8 +847,10 @@ const donutSummaryCoverage: PropCoverage<DonutSummaryProps> = {
     'semicircle-negative-delta',
     'semicircle-all-summary-options',
   ],
+  hideLabel: ['summary-hidden-label'],
   hideValue: ['summary-hidden-value', 'semicircle-hidden-value-summary'],
   label: ['summary-format', 'summary-negative-delta'],
+  labelGap: ['summary-label-spacing'],
   numberFormat: ['summary-format', 'semicircle-formatted-summary', 'locale'],
   valueText: ['summary-value-text', 'summary-fitted-value', 'summary-all-hidden', 'summary-hidden-value'],
 };

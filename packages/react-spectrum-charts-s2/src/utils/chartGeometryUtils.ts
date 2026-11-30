@@ -9,15 +9,43 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Spec, View } from 'vega';
+import { Scene, SceneGroup, SceneItem, Spec, View } from 'vega';
 
 import { AxisProjectionRequest, ChartGeometryEvent } from '../types/chart.types.js';
+import { getItemBounds, isItemSceneItem } from './markClickUtils.js';
+
+function getDonutTop(view: View, name: string): number {
+  const scene: Scene & { root?: Scene } = view.scenegraph();
+  if (!scene.root) throw new Error('Donut geometry requires a settled scenegraph.');
+  let top = Infinity;
+  const visit = (node: Scene | SceneGroup | SceneItem) => {
+    if (isItemSceneItem(node) && 'name' in node.mark && typeof node.mark.name === 'string') {
+      const markName = node.mark.name;
+      const isRing = markName === name || markName === `${name}_emptyState`;
+      const isLabel =
+        node.mark.marktype === 'text' &&
+        markName.startsWith(`${name}_`) &&
+        /(?:segmentLabel|SegmentLabel)/.test(markName.slice(name.length)) &&
+        (node.opacity ?? 1) > 0 &&
+        !('fontSize' in node && node.fontSize === 0) &&
+        !('text' in node && node.text === '');
+      if (isRing || isLabel) {
+        const bounds = getItemBounds(node);
+        if (Number.isFinite(bounds.y1) && bounds.y2 > bounds.y1) top = Math.min(top, bounds.y1);
+      }
+    }
+    if ('items' in node) node.items.forEach(visit);
+  };
+  visit(scene.root);
+  if (!Number.isFinite(top)) throw new Error('Donut geometry requires visible, settled ring bounds.');
+  return top;
+}
 
 export function getChartGeometry(
   view: View,
   spec: Spec,
   requests: readonly AxisProjectionRequest[]
-): Pick<ChartGeometryEvent, 'plotBounds' | 'projections'> {
+): Pick<ChartGeometryEvent, 'plotBounds' | 'projections' | 'donutSummaries'> {
   if (
     !Array.isArray(requests) ||
     requests.some(
@@ -77,5 +105,14 @@ export function getChartGeometry(
     }
     return { id, coordinate: project(value) };
   });
-  return { plotBounds, projections };
+  const suffix = '_summaryFits';
+  const donutSummaries = (spec.signals ?? [])
+    .filter(({ name }) => name.endsWith(suffix))
+    .map(({ name }) => {
+      const fits: unknown = view.signal(name);
+      if (typeof fits !== 'boolean') throw new Error('Donut summary fit must be a settled boolean.');
+      const donutName = name.slice(0, -suffix.length);
+      return { name: donutName, fits, top: plotBounds.y + getDonutTop(view, donutName) };
+    });
+  return { plotBounds, projections, ...(donutSummaries.length ? { donutSummaries } : {}) };
 }

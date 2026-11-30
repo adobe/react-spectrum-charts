@@ -90,4 +90,9 @@ const Delta = bindWithProps(DonutSummaryStory);
 Delta.args = { label: 'Visitors', delta: 0.025 };
 Object.assign(Delta, { parameters: { controls: { include: ['delta'] } } });
 
-export { Basic, Label, NumberFormat, HideValue, Delta, ValueText, HiddenSegments };
+const SpacedLabel = bindWithProps(DonutSummaryStory);
+SpacedLabel.args = { label: 'Average time on site', valueText: '3m 42s', labelGap: 6 };
+const HiddenLabel = bindWithProps(DonutSummaryStory);
+HiddenLabel.args = { ...SpacedLabel.args, hideLabel: true };
+
+export { Basic, Label, NumberFormat, HideValue, Delta, ValueText, HiddenSegments, SpacedLabel, HiddenLabel };

@@ -23,6 +23,8 @@ import { DonutSummaryProps } from '../../types/index.js';
 const DonutSummary: FC<DonutSummaryProps> = ({
   numberFormat = 'shortNumber',
   hideValue = false,
+  hideLabel = false,
+  labelGap = 0,
   label,
   delta,
   valueText,
