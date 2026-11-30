@@ -28,8 +28,7 @@
     "@spectrum-charts/themes": "^1.53.1",
     "@spectrum-charts/utils": "^1.52.0",
     "immer": "^10.1.1",
-    "vega": "^6.2.0",
-    "venn-helper": "^2.3.6"
+    "vega": "^6.2.0"
   },
   "devDependencies": {
     "ts-loader": "^9.4.2",
