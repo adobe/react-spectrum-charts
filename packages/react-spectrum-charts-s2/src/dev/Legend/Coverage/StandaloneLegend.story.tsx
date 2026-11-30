@@ -15,6 +15,7 @@ import { Chart } from '../../../Chart.js';
 import { Donut, DonutSummary, Legend } from '../../../components/index.js';
 import { bindWithProps } from '../../../test-utils/bindWithProps.js';
 import { LegendItem, LegendProps } from '../../../types/index.js';
+import { useVariationAnimationTypes, useVariationRenderer } from '../../VariationDashboard.js';
 
 const items: LegendItem[] = ['Search', 'Direct', 'Email'].map((seriesName, index) => ({
   seriesName,
@@ -24,6 +25,8 @@ const items: LegendItem[] = ['Search', 'Direct', 'Email'].map((seriesName, index
 
 export function SharedLegendExample(props: LegendProps) {
   const [hiddenSeries, setHiddenSeries] = useState<string[]>([]);
+  const animationTypes = useVariationAnimationTypes();
+  const renderer = useVariationRenderer();
   const entries = props.items ?? items;
   const side = props.position === 'left' || props.position === 'right';
   return (
@@ -54,7 +57,9 @@ export function SharedLegendExample(props: LegendProps) {
             width="auto"
             height={220}
             minWidth={0}
-            animations={false}
+            animations={animationTypes ? undefined : false}
+            animationTypes={animationTypes}
+            renderer={renderer}
           >
             <Donut>
               <DonutSummary />
