@@ -19,13 +19,13 @@ import {
   cubicBezier,
   donutSliceStrokeWidth,
   expressionFunctions,
-  getExpressionFunctions,
   formatHorizontalTimeAxisLabels,
   formatLocaleCurrency,
   formatPercentWithValue,
   formatShortNumber,
   formatTimeDurationLabels,
   formatVerticalAxisTimeLabels,
+  getExpressionFunctions,
   hoverAnimFraction,
   hoverDeemphasisOpacity,
   hoverFraction,
@@ -215,12 +215,13 @@ describe('formatLocaleCurrency()', () => {
 describe('getLabelWidth()', () => {
   let measureText: jest.SpyInstance;
   let getLabelWidth: typeof expressionFunctions.getLabelWidth;
+  let getMaxLabelWidth: typeof expressionFunctions.getMaxLabelWidth;
 
   beforeEach(() => {
     measureText = jest.spyOn(CanvasRenderingContext2D.prototype, 'measureText');
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      ({ getLabelWidth } = require('./expressionFunctions.js').expressionFunctions);
+      ({ getLabelWidth, getMaxLabelWidth } = require('./expressionFunctions.js').expressionFunctions);
     });
   });
   afterEach(() => jest.restoreAllMocks());
@@ -285,6 +286,27 @@ describe('getLabelWidth()', () => {
 
       expect(measureText).toHaveBeenCalledTimes(2);
     });
+  });
+  test('measures the widest label using Vega text coercion and the requested typography', () => {
+    const date = new Date('2026-01-01T00:00:00.000Z');
+    const labels = ['Compact label', 12345, false, date, { toString: () => 'Custom label' }];
+    const expected = Math.max(...labels.map((label) => getLabelWidth(String(label), 'normal', 17)));
+    measureText.mockClear();
+
+    expect(
+      getMaxLabelWidth(
+        labels.map((label) => ({ label })),
+        'label',
+        'normal',
+        17
+      )
+    ).toBe(expected);
+    expect(measureText).not.toHaveBeenCalled();
+  });
+
+  test('measures missing and null labels as empty text and handles an empty dataset', () => {
+    expect(getMaxLabelWidth([{ label: null }, {}], 'label', 'normal', 17)).toBe(getLabelWidth('', 'normal', 17));
+    expect(getMaxLabelWidth([], 'label', 'normal', 17)).toBe(0);
   });
 });
 
@@ -486,14 +508,21 @@ describe('hoverFraction()', () => {
 
     type SceneRoot = { items: { items: { items: { opacity: number }[] }[] }[] };
     const getOpacities = (chart: View) =>
-      (chart as unknown as { scenegraph: () => { root: SceneRoot } }).scenegraph().root.items[0].items[0].items.map(({ opacity }) => opacity);
+      (chart as unknown as { scenegraph: () => { root: SceneRoot } })
+        .scenegraph()
+        .root.items[0].items[0].items.map(({ opacity }) => opacity);
 
     test('re-encodes when the fraction data is modified or grows', async () => {
       view = new View(parse(spec, undefined, { ast: true }), { renderer: 'none', expr: expressionInterpreter });
       await view.runAsync();
       expect(getOpacities(view)).toEqual([0.5, 0.5, 0.25]);
 
-      await view.change('fractions', changeset().modify((d: { id: string }) => d.id === 'b', 'fraction', 0.1)).runAsync();
+      await view
+        .change(
+          'fractions',
+          changeset().modify((d: { id: string }) => d.id === 'b', 'fraction', 0.1)
+        )
+        .runAsync();
       expect(getOpacities(view)).toEqual([0.5, 0.1, 0.25]);
 
       await view.change('fractions', changeset().insert({ id: 'c', fraction: 0.9 })).runAsync();
