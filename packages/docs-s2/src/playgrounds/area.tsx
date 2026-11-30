@@ -342,6 +342,40 @@ export const AreaBandLinePlayground = () => (
   />
 );
 
+export const AreaConfidencePlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={[
+      { group: 'Metric range', name: 'displayOnHover', type: 'boolean', defaultValue: true },
+      { group: 'Metric range', name: 'scaleAxisToFit', type: 'boolean', defaultValue: true },
+      { group: 'Area', name: 'staticPoint', type: 'boolean', defaultValue: true },
+      { group: 'Area', name: 'staticPointStyle', type: 'select', options: ['solid', 'hollow'], defaultValue: 'hollow' },
+    ]}
+    render={({ displayOnHover, scaleAxisToFit, staticPoint, staticPointStyle }) => (
+      <Chart data={forecastData}>
+        <Axis position="left" grid />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        <Area
+          metric="visits"
+          metricRanges={[
+            {
+              metric: 'visits',
+              metricStart: 'low',
+              metricEnd: 'high',
+              displayOnHover: Boolean(displayOnHover),
+              scaleAxisToFit: Boolean(scaleAxisToFit),
+              lineType: 'shortDash',
+              rangeOpacity: 0.2,
+            },
+          ]}
+          staticPoint={Boolean(staticPoint)}
+          staticPointStyle={staticPointStyle as 'solid' | 'hollow'}
+        />
+      </Chart>
+    )}
+  />
+);
+
 /**
  * Renders the example for one scale type.
  * @param scaleType area scale type

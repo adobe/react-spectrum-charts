@@ -37,6 +37,7 @@ import {
   ColorFacet,
   ColorScheme,
   HighlightedItem,
+  MetricRangeOptions,
   ScaleType,
 } from '../types/index.js';
 
@@ -60,6 +61,7 @@ export interface AreaMarkOptions {
 
   chartPopovers?: ChartPopoverOptions[];
   chartInspects?: ChartInspectOptions[];
+  metricRanges?: MetricRangeOptions[];
 }
 
 export const getAreaMark = (

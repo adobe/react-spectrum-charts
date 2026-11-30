@@ -34,6 +34,9 @@ const Area: FC<AreaProps> = ({
   dualMetricAxis = false,
   metricEnd,
   metricStart,
+  metricRanges,
+  staticPoint,
+  staticPointStyle,
   padding,
 }) => {
   return null;

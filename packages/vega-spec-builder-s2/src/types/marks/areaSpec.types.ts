@@ -13,6 +13,7 @@ import { ColorScheme, HighlightedItem } from '../chartSpec.types.js';
 import { ChartInspectOptions } from '../dialogs/chartInspectSpec.types.js';
 import { ChartPopoverOptions } from '../dialogs/chartPopoverSpec.types.js';
 import { PartiallyRequired, ScaleType } from '../specUtil.types.js';
+import { MetricRangeOptions } from './supplemental/metricRangeSpec.types.js';
 
 export interface AreaOptions {
   markType: 'area';
@@ -41,6 +42,12 @@ export interface AreaOptions {
   metricStart?: string;
   /** Data field for the top edge of a floating area; requires `metricStart` and replaces `metric`. */
   metricEnd?: string;
+  /** Confidence bands and expected-value lines, expressed in plotted coordinates. */
+  metricRanges?: MetricRangeOptions[];
+  /** Draws static points for every valid value, or for rows with a truthy value in the named field. */
+  staticPoint?: boolean | string;
+  /** Fill style for static points. Defaults to `'solid'`. */
+  staticPointStyle?: 'solid' | 'hollow';
 
   // children
   /** Popover that is shown when clicking the area */
