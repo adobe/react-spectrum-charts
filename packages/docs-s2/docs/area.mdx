@@ -10,6 +10,7 @@ import { DataCode } from '@site/src/components/examples/DataCode';
 import {
   AreaAxisPlayground,
   AreaBandLinePlayground,
+  AreaDualAxisPlayground,
   AreaFloatingPlayground,
   AreaGapPlayground,
   AreaHiddenSeriesPlayground,
@@ -163,6 +164,19 @@ as a child of `Axis` to mark a value, like a goal.
 Axis labels follow the chart's `locale`.
 
 <AreaAxisPlayground />
+
+### Dual y-axis
+
+Set `dualMetricAxis` on `Area` to put the last series in the color-domain order on an
+independent secondary y-axis. Add the left metric axis before the right one. With `metric`,
+the remaining series stack on the primary axis; the secondary series starts at zero and
+overlaps that stack. With `metricStart` and `metricEnd`, each series keeps its own bounds.
+
+Hiding a series doesn't reassign the secondary axis. Hover points and popover anchors use
+the corresponding series' scale. The default is `false`, so existing areas keep one shared
+y-axis.
+
+<AreaDualAxisPlayground />
 
 ## Legend
 

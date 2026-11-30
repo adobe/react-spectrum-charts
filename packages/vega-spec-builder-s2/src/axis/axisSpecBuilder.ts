@@ -341,13 +341,13 @@ export function applySecondaryMetricAxisEncodings(axis: Axis, interactiveMarks: 
     labels: {
       update: {
         fill: secondaryAxisFillRules,
-        fillOpacity,
+        ...(fillOpacity.length ? { fillOpacity } : {}),
       },
     },
     title: {
       update: {
         fill: secondaryAxisFillRules,
-        fillOpacity,
+        ...(fillOpacity.length ? { fillOpacity } : {}),
       },
     },
   };
@@ -389,13 +389,13 @@ export function applyPrimaryMetricAxisEncodings(
     labels: {
       update: {
         fill: primaryAxisFillRules,
-        fillOpacity,
+        ...(fillOpacity.length ? { fillOpacity } : {}),
       },
     },
     title: {
       update: {
         fill: primaryAxisFillRules,
-        fillOpacity,
+        ...(fillOpacity.length ? { fillOpacity } : {}),
       },
     },
   };

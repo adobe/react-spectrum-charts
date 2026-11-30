@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data, GroupMark, Mark } from 'vega';
+import { Data, GroupMark, Mark, View, expressionFunction, parse } from 'vega';
 
 import {
   BACKGROUND_COLOR,
@@ -34,6 +34,8 @@ import {
   TABLE,
 } from '@spectrum-charts/core-s2/constants';
 
+import { buildSpec } from '../chartSpecBuilder.js';
+import { getExpressionFunctions } from '../expressionFunctions/expressionFunctions.js';
 import { getSeriesFacet } from '../marks/markUtils.js';
 import { getGenericValueSignal } from '../signal/signalSpecBuilder.js';
 import { defaultSignals } from '../specTestUtils.js';
@@ -60,6 +62,7 @@ const defaultAreaOptions: AreaSpecOptions = {
   colorScheme: DEFAULT_COLOR_SCHEME,
   color: DEFAULT_COLOR,
   dimension: DEFAULT_TIME_DIMENSION,
+  dualMetricAxis: false,
   idKey: MARK_ID,
   index: 0,
   markType: 'area',
@@ -359,6 +362,38 @@ describe('areaSpecBuilder', () => {
       expect(addAreaMarks([], defaultAreaOptions)).toStrictEqual(defaultSpec.marks);
     });
 
+    test.each([
+      { metricStart: undefined, metricEnd: undefined, bottom: 'value0', top: 'value1' },
+      { metricStart: 'low', metricEnd: 'high', bottom: 'low', top: 'high' },
+    ])(
+      'should use the series axis for areas and interaction marks ($top)',
+      ({ metricStart, metricEnd, bottom, top }) => {
+        const marks = addAreaMarks([], {
+          ...defaultAreaOptions,
+          dualMetricAxis: true,
+          chartInspects: [{}],
+          chartPopovers: [{}],
+          metricStart,
+          metricEnd,
+        });
+        const group = marks[0] as GroupMark;
+        const yEncoding = (field: string) => [
+          { test: 'datum.rscSeriesId === lastRscSeriesId', scale: 'yLinearSecondary', field },
+          { scale: 'yLinearPrimary', field },
+        ];
+        const area = group.marks?.find(({ name }) => name === 'area0');
+        const anchor = group.marks?.find(({ name }) => name === 'area0_anchorPoint');
+        const point = marks.find(({ name }) => name === 'area0_point');
+        const border = marks.find(({ name }) => name === 'area0_selectBorder');
+        expect(area?.encode?.update).toHaveProperty('y', yEncoding(bottom));
+        expect(area?.encode?.update).toHaveProperty('y2', yEncoding(top));
+        expect(anchor?.encode?.update).toHaveProperty('y', yEncoding(top));
+        expect(point?.encode?.update).toHaveProperty('y', yEncoding(top));
+        expect(border?.encode?.update).toHaveProperty('y', yEncoding(bottom));
+        expect(border?.encode?.update).toHaveProperty('y2', yEncoding(top));
+      }
+    );
+
     test('linear', () => {
       const groupMark: GroupMark = defaultSpec.marks?.[0] as GroupMark;
 
@@ -381,6 +416,126 @@ describe('areaSpecBuilder', () => {
         ...getDefaultHoverMarks({ scale: 'xLinear', field: DEFAULT_TIME_DIMENSION }),
       ]);
     });
+  });
+
+  describe('dual-axis Area runtime', () => {
+    const data = [
+      { x: 1, series: 'A', value: 100, low: 80, high: 120 },
+      { x: 2, series: 'A', value: 150, low: 120, high: 180 },
+      { x: 1, series: 'B', value: 200, low: 180, high: 220 },
+      { x: 2, series: 'B', value: 250, low: 220, high: 280 },
+      { x: 1, series: 'C', value: 2, low: 1, high: 3 },
+      { x: 2, series: 'C', value: 3, low: 2, high: 4 },
+    ];
+
+    beforeAll(() => {
+      Object.entries(getExpressionFunctions()).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', () => 480);
+    });
+
+    test.each(['linear', 'time', 'point'] as const)(
+      'stacks only the primary series and preserves axis assignment after hiding series (%s)',
+      async (scaleType) => {
+        const spec = buildSpec({
+          data,
+          marks: [{ markType: 'area', dimension: 'x', scaleType, dualMetricAxis: true }],
+          axes: [{ position: 'left' }, { position: 'right' }],
+        });
+        expect(spec.axes?.filter(({ orient }) => orient === 'left').map(({ scale }) => scale)).toContain(
+          'yLinearPrimary'
+        );
+        expect(spec.axes?.filter(({ orient }) => orient === 'right').map(({ scale }) => scale)).toContain(
+          'yLinearSecondary'
+        );
+        const view = new View(parse(spec), { renderer: 'none' }).insert(TABLE, structuredClone(data));
+        try {
+          await view.runAsync();
+          const rows = view.data(FILTERED_TABLE);
+          expect(rows.find((row) => row.series === 'C' && Number(row.x) === 1)).toMatchObject({
+            value0: 0,
+            value1: 2,
+          });
+          expect(view.scale('yLinearPrimary').domain()).toEqual([0, 400]);
+          expect(view.scale('yLinearSecondary').domain()).toEqual([0, 3]);
+
+          await view.signal('hiddenSeries', ['A']).runAsync();
+          expect(view.data(FILTERED_TABLE).find((row) => row.series === 'B' && Number(row.x) === 1)).toMatchObject({
+            value0: 0,
+            value1: 200,
+          });
+          expect(view.signal('lastRscSeriesId')).toBe('C');
+          expect(view.scale('yLinearSecondary').domain()).toEqual([0, 3]);
+
+          await view.signal('hiddenSeries', ['A', 'C']).runAsync();
+          expect(view.data('yLinearSecondaryDomain')).toHaveLength(0);
+          expect(view.scale('yLinearPrimary').domain()).toEqual([0, 260]);
+          expect(view.scale('yLinearSecondary').domain()).toEqual([0, 1]);
+
+          await view.signal('hiddenSeries', ['A', 'B', 'C']).runAsync();
+          expect(view.scale('yLinearPrimary').domain()).toEqual([0, 1]);
+          expect(view.scale('yLinearSecondary').domain()).toEqual([0, 1]);
+
+          await view.signal('hiddenSeries', []).runAsync();
+          expect(view.scale('yLinearPrimary').domain()).toEqual([0, 400]);
+          expect(view.scale('yLinearSecondary').domain()).toEqual([0, 3]);
+        } finally {
+          view.finalize();
+        }
+      }
+    );
+
+    test('floating bands use independent bounds without stacking', async () => {
+      const spec = buildSpec({
+        data,
+        marks: [
+          {
+            markType: 'area',
+            dimension: 'x',
+            scaleType: 'linear',
+            dualMetricAxis: true,
+            metricStart: 'low',
+            metricEnd: 'high',
+            chartInspects: [{}],
+            chartPopovers: [{}],
+          },
+        ],
+        axes: [{ position: 'left' }, { position: 'right' }],
+      });
+      const view = new View(parse(spec), { renderer: 'none' }).insert(TABLE, structuredClone(data));
+      try {
+        await view.runAsync();
+        expect(view.scale('yLinearPrimary').domain()).toEqual([0, 280]);
+        expect(view.scale('yLinearSecondary').domain()).toEqual([0, 4]);
+        expect(view.data(FILTERED_TABLE)[0]).not.toHaveProperty('value0');
+      } finally {
+        view.finalize();
+      }
+    });
+
+    test.each([{ series: ['A', 'C'] }, { series: ['C'] }, { series: [] }])(
+      'handles $series without invalid axis domains',
+      async ({ series }) => {
+        const spec = buildSpec({
+          marks: [{ markType: 'area', dimension: 'x', scaleType: 'linear', dualMetricAxis: true }],
+          axes: [{ position: 'left' }, { position: 'right' }],
+        });
+        const values = data.filter((row) => series.includes(row.series));
+        const view = new View(parse(spec), { renderer: 'none' }).insert(TABLE, structuredClone(values));
+        try {
+          await view.runAsync();
+          expect(view.scale('yLinearPrimary').domain().every(Number.isFinite)).toBe(true);
+          expect(view.scale('yLinearSecondary').domain().every(Number.isFinite)).toBe(true);
+          if (series.includes('C')) {
+            expect(view.data(FILTERED_TABLE).find((row) => row.series === 'C')).toMatchObject({
+              value0: 0,
+              value1: 2,
+            });
+          }
+        } finally {
+          view.finalize();
+        }
+      }
+    );
   });
 
   describe('getHoverPointMetric()', () => {

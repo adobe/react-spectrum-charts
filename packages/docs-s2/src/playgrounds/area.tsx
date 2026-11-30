@@ -9,9 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Content, Heading, Text } from '@react-spectrum/s2';
 import React, { Children, ReactElement, ReactNode, isValidElement } from 'react';
 
+import { Content, Heading, Text } from '@react-spectrum/s2';
 import {
   Axis,
   ChartInspect,
@@ -71,6 +71,7 @@ const getAreaPreviewSize = (element: ReactElement): PreviewSize => {
   const children = (element.props as { children?: ReactNode }).children;
   const axes = findElements(children, 'Axis');
   const leftAxis = axes.find((axis) => axis.props.position === 'left');
+  const rightAxis = axes.find((axis) => axis.props.position === 'right');
   const bottomAxis = axes.find((axis) => axis.props.position === 'bottom');
   const [legend] = findElements(children, 'Legend');
   const legendPosition = (legend?.props.position as string | undefined) ?? 'bottom';
@@ -78,6 +79,7 @@ const getAreaPreviewSize = (element: ReactElement): PreviewSize => {
   let width = PLOT_WIDTH;
   let height = PLOT_HEIGHT;
   if (leftAxis) width += LEFT_AXIS_WIDTH + (leftAxis.props.title ? LEFT_AXIS_TITLE_WIDTH : 0);
+  if (rightAxis) width += LEFT_AXIS_WIDTH + (rightAxis.props.title ? LEFT_AXIS_TITLE_WIDTH : 0);
   if (bottomAxis) {
     height += bottomAxis.props.labelFormat === 'time' ? TIME_AXIS_HEIGHT : BOTTOM_AXIS_HEIGHT;
     if (bottomAxis.props.title) height += BOTTOM_AXIS_TITLE_HEIGHT;
@@ -168,6 +170,27 @@ export const AreaPlayground = () => (
           {inspect !== false && <ChartInspect>{sessionsContent}</ChartInspect>}
         </Area>
         {legend !== 'none' && <Legend title="Channel" position={(legend ?? 'bottom') as LegendPosition} />}
+      </Chart>
+    )}
+  />
+);
+
+export const AreaDualAxisPlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={[
+      { group: 'Area', name: 'dualMetricAxis', doc: 'Area.dualMetricAxis', type: 'boolean', defaultValue: true },
+      { group: 'Legend', name: 'isToggleable', doc: 'Legend.isToggleable', type: 'boolean', defaultValue: true },
+    ]}
+    render={({ dualMetricAxis = true, isToggleable = true }) => (
+      <Chart data={channelSessionsData}>
+        <Axis position="left" grid title="Primary channels" />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        {dualMetricAxis && <Axis position="right" title="Last channel" />}
+        <Area metric="sessions" color="channel" dualMetricAxis={Boolean(dualMetricAxis)}>
+          <ChartInspect>{sessionsContent}</ChartInspect>
+        </Area>
+        <Legend isToggleable={Boolean(isToggleable)} />
       </Chart>
     )}
   />
