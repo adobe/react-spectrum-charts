@@ -23,7 +23,7 @@ const items: LegendItem[] = ['Search', 'Direct', 'Email'].map((seriesName, index
   color: `categorical-${(index + 1) * 100}`,
 }));
 
-export function SharedLegendExample(props: LegendProps) {
+export function SharedLegendExample(props: Readonly<LegendProps>) {
   const [hiddenSeries, setHiddenSeries] = useState<string[]>([]);
   const animationTypes = useVariationAnimationTypes();
   const renderer = useVariationRenderer();

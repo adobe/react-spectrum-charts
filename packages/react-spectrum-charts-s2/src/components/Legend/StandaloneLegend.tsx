@@ -22,19 +22,21 @@ import { legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { LegendItem, LegendProps } from '../../types/legend.types.js';
 
-type Props = Pick<
-  LegendProps,
-  | 'align'
-  | 'colorScheme'
-  | 'dataTestId'
-  | 'hiddenSeries'
-  | 'hiddenEntries'
-  | 'labelLimit'
-  | 'onClick'
-  | 'onMouseOut'
-  | 'onMouseOver'
-  | 'position'
-> & { items: readonly LegendItem[] };
+type Props = Readonly<
+  Pick<
+    LegendProps,
+    | 'align'
+    | 'colorScheme'
+    | 'dataTestId'
+    | 'hiddenSeries'
+    | 'hiddenEntries'
+    | 'labelLimit'
+    | 'onClick'
+    | 'onMouseOut'
+    | 'onMouseOver'
+    | 'position'
+  > & { items: readonly LegendItem[] }
+>;
 
 export function StandaloneLegend(props: Props) {
   const names = new Set<string>();
@@ -46,6 +48,7 @@ export function StandaloneLegend(props: Props) {
   }
   const side = props.position === 'left' || props.position === 'right';
   const align = props.align ?? (side ? 'middle' : 'start');
+  const endJustification = align === 'end' ? 'flex-end' : 'center';
   return (
     <ul
       data-testid={props.dataTestId}
@@ -58,7 +61,7 @@ export function StandaloneLegend(props: Props) {
         flexDirection: side ? 'column' : 'row',
         flexWrap: side ? 'nowrap' : 'wrap',
         alignItems: side ? 'stretch' : 'center',
-        justifyContent: align === 'start' ? 'flex-start' : align === 'end' ? 'flex-end' : 'center',
+        justifyContent: align === 'start' ? 'flex-start' : endJustification,
         gap: 0,
         padding: 0,
         margin: 0,
@@ -77,20 +80,21 @@ export function StandaloneLegend(props: Props) {
   );
 }
 
-function StandaloneLegendEntry({
+function StandaloneLegendContent({
   item,
   side,
-  ...props
-}: Props & {
-  item: LegendItem;
-  side: boolean;
-}) {
-  const button = useRef<ComponentRef<typeof ActionButton>>(null);
-  const descriptionId = useId();
-  const hidden = props.hiddenSeries?.includes(item.seriesName) ?? false;
-  const textColor = getS2ColorValue(hidden ? 'gray-500' : 'gray-700', props.colorScheme ?? 'light');
-  const color = hidden ? textColor : getS2ColorValue(item.color, props.colorScheme ?? 'light');
-  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut);
+  hidden,
+  colorScheme,
+  labelLimit,
+}: Readonly<
+  Pick<LegendProps, 'colorScheme' | 'labelLimit'> & {
+    item: LegendItem;
+    side: boolean;
+    hidden: boolean;
+  }
+>) {
+  const textColor = getS2ColorValue(hidden ? 'gray-500' : 'gray-700', colorScheme ?? 'light');
+  const color = hidden ? textColor : getS2ColorValue(item.color, colorScheme ?? 'light');
   const contentStyle: CSSProperties = {
     display: 'inline-grid',
     gridTemplateColumns: `${DEFAULT_LEGEND_SYMBOL_WIDTH}px minmax(0, 1fr)`,
@@ -104,8 +108,8 @@ function StandaloneLegendEntry({
     whiteSpace: 'nowrap',
     textAlign: 'start',
   };
-  const content = (
-    <>
+  return (
+    <span className="rsc-legend-content" style={contentStyle}>
       <svg
         aria-hidden="true"
         focusable="false"
@@ -124,13 +128,38 @@ function StandaloneLegendEntry({
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: props.labelLimit,
+          maxWidth: labelLimit,
           color: textColor,
         }}
       >
         {item.label}
       </span>
-    </>
+    </span>
+  );
+}
+
+function StandaloneLegendEntry({
+  item,
+  side,
+  ...props
+}: Readonly<
+  Props & {
+    item: LegendItem;
+    side: boolean;
+  }
+>) {
+  const button = useRef<ComponentRef<typeof ActionButton>>(null);
+  const descriptionId = useId();
+  const hidden = props.hiddenSeries?.includes(item.seriesName) ?? false;
+  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut);
+  const content = (
+    <StandaloneLegendContent
+      item={item}
+      side={side}
+      hidden={hidden}
+      colorScheme={props.colorScheme}
+      labelLimit={props.labelLimit}
+    />
   );
   return (
     <li
@@ -185,15 +214,11 @@ function StandaloneLegendEntry({
             onFocus={() => props.onMouseOver?.(item.seriesName)}
             onBlur={() => props.onMouseOut?.(item.seriesName)}
           >
-            <span className="rsc-legend-content" style={contentStyle}>
-              {content}
-            </span>
+            {content}
           </ActionButton>
         </span>
       ) : (
-        <span className="rsc-legend-content" style={contentStyle}>
-          {content}
-        </span>
+        content
       )}
     </li>
   );
