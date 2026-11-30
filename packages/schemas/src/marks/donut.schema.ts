@@ -27,7 +27,7 @@ export const DonutSummarySchema = z.object({
 export const SegmentLabelSchema = z.object({
   component: z.literal('SegmentLabel'),
   labelKey: z.string().optional().describe('Field containing label text; defaults to the color field.'),
-  fontSize: z.number().positive().finite().optional().describe('Primary label size in pixels.'),
+  fontSize: z.number().positive().optional().describe('Primary label size in pixels.'),
   fontWeight: z
     .union([
       z.enum(['normal', 'bold', 'bolder', 'lighter']),
