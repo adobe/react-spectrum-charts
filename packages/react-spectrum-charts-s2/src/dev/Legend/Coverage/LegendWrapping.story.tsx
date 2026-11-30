@@ -17,6 +17,7 @@ import { Chart } from '../../../Chart.js';
 import { Legend, Line } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
 import { bindWithProps } from '../../../test-utils/bindWithProps.js';
+import { useVariationAnimationTypes, useVariationRenderer } from '../../VariationDashboard.js';
 
 const data = ['Search visits from partner campaigns', 'Email visits from partner campaigns'].flatMap(
   (series, index) => [
@@ -27,8 +28,10 @@ const data = ['Search visits from partner campaigns', 'Email visits from partner
 
 const WrappingStory: StoryFn<typeof Legend> = (args): ReactElement => {
   const chartProps = useChartProps({ data, width: 420, height: 300 });
+  const animationTypes = useVariationAnimationTypes();
+  const renderer = useVariationRenderer();
   return (
-    <Chart {...chartProps}>
+    <Chart {...chartProps} animationTypes={animationTypes} renderer={renderer}>
       <Line dimension="day" color="series" scaleType="point" />
       <Legend {...args} />
     </Chart>
