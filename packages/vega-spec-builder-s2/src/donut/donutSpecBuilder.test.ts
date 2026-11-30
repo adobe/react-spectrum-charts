@@ -26,6 +26,7 @@ import { buildSpec } from '../chartSpecBuilder.js';
 import { getExpressionFunctions } from '../expressionFunctions/index.js';
 import { defaultSignals } from '../specTestUtils.js';
 import { initializeSpec } from '../specUtils.js';
+import { SegmentLabelOptions } from '../types/index.js';
 import { addData, addDonut, addMarks, addScales, addSignals } from './donutSpecBuilder.js';
 import { defaultDonutOptions } from './donutTestUtils.js';
 
@@ -42,6 +43,15 @@ interface DonutSceneNode {
   strokeWidth?: number;
   items?: DonutSceneNode[];
 }
+
+test.each([{ fontSize: 0 }, { fontSize: Infinity }, { fontWeight: 0 }, { fontWeight: 1001 }])(
+  'rejects invalid primary label typography: %p',
+  (typography) => {
+    expect(() =>
+      buildSpec({ data: [], marks: [{ markType: 'donut', segmentLabels: [typography as SegmentLabelOptions] }] })
+    ).toThrow('SegmentLabel');
+  }
+);
 
 describe('addData', () => {
   test.each([

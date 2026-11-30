@@ -183,6 +183,16 @@ const data = [
 
 These labels retain the usual collision and size rules; they aren't guaranteed to all fit.
 
+### Primary label typography
+
+Use `fontSize` (positive pixels) and `fontWeight` to override the primary label text.
+Omitting them preserves the responsive defaults. Secondary value and detail rows retain
+their own typography. Width measurement and collision layout use the overrides too.
+
+```tsx
+<SegmentLabel labelKey="formattedCount" value={false} percent={false} fontSize={12} fontWeight={600} />
+```
+
 ### Emphasized segments
 
 `emphasizedItems` on `Donut` keeps the listed segments in color and grays out the rest. Add two
