@@ -9,7 +9,18 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { CSSProperties, ComponentRef, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  CSSProperties,
+  ComponentProps,
+  ComponentRef,
+  MouseEvent,
+  MouseEventHandler,
+  ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { ActionButton, Popover } from '@react-spectrum/s2';
 import {
@@ -22,20 +33,22 @@ import { legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { LegendItem, LegendProps } from '../../types/legend.types.js';
 
-type Props = Pick<
-  LegendProps,
-  | 'align'
-  | 'colorScheme'
-  | 'dataTestId'
-  | 'hiddenSeries'
-  | 'hiddenEntries'
-  | 'labelLimit'
-  | 'onClick'
-  | 'onMouseOut'
-  | 'onMouseOver'
-  | 'position'
-  | 'renderContextMenu'
-> & { items: readonly LegendItem[] };
+type Props = Readonly<
+  Pick<
+    LegendProps,
+    | 'align'
+    | 'colorScheme'
+    | 'dataTestId'
+    | 'hiddenSeries'
+    | 'hiddenEntries'
+    | 'labelLimit'
+    | 'onClick'
+    | 'onMouseOut'
+    | 'onMouseOver'
+    | 'position'
+    | 'renderContextMenu'
+  > & { items: readonly LegendItem[] }
+>;
 
 export function StandaloneLegend(props: Props) {
   const names = new Set<string>();
@@ -47,6 +60,7 @@ export function StandaloneLegend(props: Props) {
   }
   const side = props.position === 'left' || props.position === 'right';
   const align = props.align ?? (side ? 'middle' : 'start');
+  const endJustification = align === 'end' ? 'flex-end' : 'center';
   return (
     <ul
       data-testid={props.dataTestId}
@@ -59,7 +73,7 @@ export function StandaloneLegend(props: Props) {
         flexDirection: side ? 'column' : 'row',
         flexWrap: side ? 'nowrap' : 'wrap',
         alignItems: side ? 'stretch' : 'center',
-        justifyContent: align === 'start' ? 'flex-start' : align === 'end' ? 'flex-end' : 'center',
+        justifyContent: align === 'start' ? 'flex-start' : endJustification,
         gap: 0,
         padding: 0,
         margin: 0,
@@ -78,30 +92,21 @@ export function StandaloneLegend(props: Props) {
   );
 }
 
-function StandaloneLegendEntry({
+function StandaloneLegendContent({
   item,
   side,
-  ...props
-}: Props & {
-  item: LegendItem;
-  side: boolean;
-}) {
-  const button = useRef<ComponentRef<typeof ActionButton>>(null);
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
-  const wasOpen = useRef(false);
-  const descriptionId = useId();
-  const hidden = props.hiddenSeries?.includes(item.seriesName) ?? false;
-  const textColor = getS2ColorValue(hidden ? 'gray-500' : 'gray-700', props.colorScheme ?? 'light');
-  const color = hidden ? textColor : getS2ColorValue(item.color, props.colorScheme ?? 'light');
-  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut || props.renderContextMenu);
-  useLayoutEffect(() => {
-    if (!open && wasOpen.current) button.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  useLayoutEffect(() => {
-    if (!props.renderContextMenu) setOpen(false);
-  }, [props.renderContextMenu]);
+  hidden,
+  colorScheme,
+  labelLimit,
+}: Readonly<
+  Pick<LegendProps, 'colorScheme' | 'labelLimit'> & {
+    item: LegendItem;
+    side: boolean;
+    hidden: boolean;
+  }
+>) {
+  const textColor = getS2ColorValue(hidden ? 'gray-500' : 'gray-700', colorScheme ?? 'light');
+  const color = hidden ? textColor : getS2ColorValue(item.color, colorScheme ?? 'light');
   const contentStyle: CSSProperties = {
     display: 'inline-grid',
     gridTemplateColumns: `${DEFAULT_LEGEND_SYMBOL_WIDTH}px minmax(0, 1fr)`,
@@ -115,8 +120,8 @@ function StandaloneLegendEntry({
     whiteSpace: 'nowrap',
     textAlign: 'start',
   };
-  const content = (
-    <>
+  return (
+    <span className="rsc-legend-content" style={contentStyle}>
       <svg
         aria-hidden="true"
         focusable="false"
@@ -135,13 +140,146 @@ function StandaloneLegendEntry({
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          maxWidth: props.labelLimit,
+          maxWidth: labelLimit,
           color: textColor,
         }}
       >
         {item.label}
       </span>
+    </span>
+  );
+}
+
+function useLegendContextMenu(renderContextMenu: LegendProps['renderContextMenu']) {
+  const button = useRef<ComponentRef<typeof ActionButton>>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!open && wasOpen.current) button.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  useLayoutEffect(() => {
+    if (!renderContextMenu) setOpen(false);
+  }, [renderContextMenu]);
+  const onContextMenu: MouseEventHandler<HTMLSpanElement> | undefined = renderContextMenu
+    ? (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        button.current?.focus();
+        setOpen(true);
+      }
+    : undefined;
+  const onKeyDown: ComponentProps<typeof ActionButton>['onKeyDown'] = (event) => {
+    if (renderContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+      event.preventDefault();
+      setOpen(true);
+    } else event.continuePropagation();
+  };
+  return { button, anchor, open, setOpen, onContextMenu, onKeyDown };
+}
+
+function notifyLegendMouseBoundary(
+  event: MouseEvent<HTMLSpanElement>,
+  seriesName: string,
+  callback?: (seriesName: string) => void
+) {
+  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+    callback?.(seriesName);
+  }
+}
+
+function StandaloneLegendAction({
+  item,
+  side,
+  hidden,
+  descriptionId,
+  children,
+  ...props
+}: Readonly<
+  Props & {
+    item: LegendItem;
+    side: boolean;
+    hidden: boolean;
+    descriptionId: string;
+    children: ReactNode;
+  }
+>) {
+  const { button, anchor, open, setOpen, onContextMenu, onKeyDown } = useLegendContextMenu(props.renderContextMenu);
+  return (
+    <>
+      <span
+        ref={anchor}
+        style={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%', width: side ? '100%' : undefined }}
+        onMouseOverCapture={(event) => notifyLegendMouseBoundary(event, item.seriesName, props.onMouseOver)}
+        onMouseOutCapture={(event) => notifyLegendMouseBoundary(event, item.seriesName, props.onMouseOut)}
+        onContextMenu={onContextMenu}
+      >
+        <ActionButton
+          ref={button}
+          isQuiet
+          size="S"
+          aria-pressed={!hidden}
+          aria-describedby={item.description ? descriptionId : undefined}
+          aria-haspopup={props.renderContextMenu ? 'dialog' : undefined}
+          aria-expanded={props.renderContextMenu ? open : undefined}
+          aria-keyshortcuts={props.renderContextMenu ? 'Shift+F10' : undefined}
+          UNSAFE_style={{
+            fontSize: 12,
+            fontWeight: 400,
+            maxWidth: '100%',
+            height: 'auto',
+            minHeight: 28,
+            whiteSpace: 'normal',
+            width: side ? '100%' : undefined,
+            padding: side ? 0 : undefined,
+            justifyContent: side ? 'flex-start' : undefined,
+          }}
+          onPress={() => props.onClick?.(item.seriesName)}
+          onFocus={() => props.onMouseOver?.(item.seriesName)}
+          onBlur={() => props.onMouseOut?.(item.seriesName)}
+          onKeyDown={onKeyDown}
+        >
+          {children}
+        </ActionButton>
+      </span>
+      {props.renderContextMenu && (
+        <Popover
+          hideArrow
+          triggerRef={anchor}
+          isOpen={open}
+          onOpenChange={setOpen}
+          role="dialog"
+          aria-label={item.label}
+        >
+          {open ? props.renderContextMenu(item.seriesName, () => setOpen(false)) : null}
+        </Popover>
+      )}
     </>
+  );
+}
+
+function StandaloneLegendEntry({
+  item,
+  side,
+  ...props
+}: Readonly<
+  Props & {
+    item: LegendItem;
+    side: boolean;
+  }
+>) {
+  const descriptionId = useId();
+  const hidden = props.hiddenSeries?.includes(item.seriesName) ?? false;
+  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut || props.renderContextMenu);
+  const content = (
+    <StandaloneLegendContent
+      item={item}
+      side={side}
+      hidden={hidden}
+      colorScheme={props.colorScheme}
+      labelLimit={props.labelLimit}
+    />
   );
   return (
     <li
@@ -162,81 +300,11 @@ function StandaloneLegendEntry({
         </span>
       )}
       {interactive ? (
-        <span
-          ref={anchor}
-          style={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%', width: side ? '100%' : undefined }}
-          onMouseOverCapture={(event) => {
-            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
-              props.onMouseOver?.(item.seriesName);
-            }
-          }}
-          onMouseOutCapture={(event) => {
-            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
-              props.onMouseOut?.(item.seriesName);
-            }
-          }}
-          onContextMenu={
-            props.renderContextMenu
-              ? (event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  button.current?.focus();
-                  setOpen(true);
-                }
-              : undefined
-          }
-        >
-          <ActionButton
-            ref={button}
-            isQuiet
-            size="S"
-            aria-pressed={!hidden}
-            aria-describedby={item.description ? descriptionId : undefined}
-            aria-haspopup={props.renderContextMenu ? 'dialog' : undefined}
-            aria-expanded={props.renderContextMenu ? open : undefined}
-            aria-keyshortcuts={props.renderContextMenu ? 'Shift+F10' : undefined}
-            UNSAFE_style={{
-              fontSize: 12,
-              fontWeight: 400,
-              maxWidth: '100%',
-              height: 'auto',
-              minHeight: 28,
-              whiteSpace: 'normal',
-              width: side ? '100%' : undefined,
-              padding: side ? 0 : undefined,
-              justifyContent: side ? 'flex-start' : undefined,
-            }}
-            onPress={() => props.onClick?.(item.seriesName)}
-            onFocus={() => props.onMouseOver?.(item.seriesName)}
-            onBlur={() => props.onMouseOut?.(item.seriesName)}
-            onKeyDown={(event) => {
-              if (props.renderContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
-                event.preventDefault();
-                setOpen(true);
-              } else event.continuePropagation();
-            }}
-          >
-            <span className="rsc-legend-content" style={contentStyle}>
-              {content}
-            </span>
-          </ActionButton>
-        </span>
-      ) : (
-        <span className="rsc-legend-content" style={contentStyle}>
+        <StandaloneLegendAction {...props} item={item} side={side} hidden={hidden} descriptionId={descriptionId}>
           {content}
-        </span>
-      )}
-      {props.renderContextMenu && (
-        <Popover
-          hideArrow
-          triggerRef={anchor}
-          isOpen={open}
-          onOpenChange={setOpen}
-          role="dialog"
-          aria-label={item.label}
-        >
-          {open ? props.renderContextMenu(item.seriesName, () => setOpen(false)) : null}
-        </Popover>
+        </StandaloneLegendAction>
+      ) : (
+        content
       )}
     </li>
   );
