@@ -103,6 +103,16 @@ the smaller of the two, so a semicircle in a wide container can be much larger t
 at the same height. Use `width`, `height`, `minWidth`, and `maxWidth` on `Chart` to constrain it.
 Ring width and `DonutSummary` text change with the donut's size; see [Responsive](#responsive).
 
+`Donut.labelSpaceRatio` sets the minimum label reservation as a fraction of the
+radius, from `0` to `1` (default `0.6`). For single-row labels such as formatted
+values or percentages, use `labelSpaceRatio={0}` with `<SegmentLabel labelKey="share" value={false}
+percent={false} />` to let the ring fill more of its chart. Text width is still measured
+and reserved independently against chart width and height, and responsive tiers
+adjust with the available space. Visible labels reserve their full measured width,
+without the standard radius overriding that fit. Multi-row and swatch labels retain
+at least the standard reservation. Below the visible-label tier, long labels do not
+collapse the ring.
+
 <DonutSizePlayground />
 
 ## DonutSummary
