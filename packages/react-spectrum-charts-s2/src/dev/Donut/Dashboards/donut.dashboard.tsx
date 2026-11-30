@@ -36,7 +36,7 @@ import {
   SegmentLabelProps,
   TitleProps,
 } from '../../../types/index.js';
-import { AlignedRows, Page, SharedLegendExample } from '../../Legend/Coverage/StandaloneLegend.story.js';
+import { AlignedRows, ContextMenu, Page, SharedLegendExample } from '../../Legend/Coverage/StandaloneLegend.story.js';
 import {
   Variation,
   VariationDashboard,
@@ -725,7 +725,15 @@ const legendVariations: Variation[] = [
     coverage: ['Legend.items', 'Legend.position=left', 'Legend.align=middle'],
     render: () => <SharedLegendExample position="left" align="middle" />,
   },
-
+  {
+    id: 'legend-standalone-context',
+    title: 'Standalone context dialog',
+    description: 'Right-click or press Shift+F10 on an entry to open its context dialog.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.renderContextMenu'],
+    render: () => <SharedLegendExample {...ContextMenu.args} />,
+  },
   {
     id: 'legend-default',
     title: 'Legend defaults',
@@ -1008,6 +1016,7 @@ const legendCoverage: SiblingCoverage<LegendProps> = {
   items: ['legend-standalone'],
   hiddenSeries: ['legend-standalone'],
   align: ['legend-standalone-side'],
+  renderContextMenu: ['legend-standalone-context'],
   colorScheme: { skip: 'Standalone color schemes are covered by Legend component tests and Storybook controls' },
   dataTestId: { skip: 'Test hook; does not change visualization behavior' },
   defaultHiddenSeries: ['legend-toggleable'],

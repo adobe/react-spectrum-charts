@@ -11,7 +11,7 @@
  */
 import { ReactElement } from 'react';
 
-import { fireEvent, render as renderElement, screen } from '@testing-library/react';
+import { fireEvent, render as renderElement, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { Provider } from '@react-spectrum/s2';
@@ -78,6 +78,40 @@ test('forwards pointer and keyboard focus without changing hidden state', async 
   await userEvent.tab();
   expect(onMouseOut).toHaveBeenLastCalledWith('a');
 });
+
+test.each(['right-click', 'Shift+F10', 'ContextMenu'])(
+  'opens a context dialog with %s and restores focus',
+  async (trigger) => {
+    const onClick = jest.fn(),
+      onContextMenu = jest.fn();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <div onContextMenu={onContextMenu}>
+        <Legend
+          items={items}
+          onClick={onClick}
+          renderContextMenu={(name, close) => <button onClick={close}>{name}</button>}
+        />
+      </div>
+    );
+    const alpha = screen.getByRole('button', { name: 'Alpha' });
+    if (trigger === 'right-click') fireEvent.contextMenu(alpha);
+    else {
+      await userEvent.tab();
+      fireEvent.keyDown(alpha, {
+        key: trigger === 'Shift+F10' ? 'F10' : 'ContextMenu',
+        shiftKey: trigger === 'Shift+F10',
+      });
+    }
+    expect(await screen.findByRole('dialog', { name: 'Alpha' })).toBeInTheDocument();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onContextMenu).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'a' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(alpha).toHaveFocus();
+    expect(consoleError).not.toHaveBeenCalled();
+  }
+);
 
 test('does not intercept the browser context menu without a custom renderer', () => {
   render(<Legend items={items} onClick={jest.fn()} />);

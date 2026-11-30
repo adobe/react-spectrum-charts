@@ -9,9 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { CSSProperties, ComponentRef, useId, useRef } from 'react';
+import { CSSProperties, ComponentRef, useId, useLayoutEffect, useRef, useState } from 'react';
 
-import { ActionButton } from '@react-spectrum/s2';
+import { ActionButton, Popover } from '@react-spectrum/s2';
 import {
   DEFAULT_LEGEND_LABEL_LIMIT,
   DEFAULT_LEGEND_SYMBOL_WIDTH,
@@ -34,6 +34,7 @@ type Props = Pick<
   | 'onMouseOut'
   | 'onMouseOver'
   | 'position'
+  | 'renderContextMenu'
 > & { items: readonly LegendItem[] };
 
 export function StandaloneLegend(props: Props) {
@@ -86,11 +87,21 @@ function StandaloneLegendEntry({
   side: boolean;
 }) {
   const button = useRef<ComponentRef<typeof ActionButton>>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const wasOpen = useRef(false);
   const descriptionId = useId();
   const hidden = props.hiddenSeries?.includes(item.seriesName) ?? false;
   const textColor = getS2ColorValue(hidden ? 'gray-500' : 'gray-700', props.colorScheme ?? 'light');
   const color = hidden ? textColor : getS2ColorValue(item.color, props.colorScheme ?? 'light');
-  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut);
+  const interactive = Boolean(props.onClick || props.onMouseOver || props.onMouseOut || props.renderContextMenu);
+  useLayoutEffect(() => {
+    if (!open && wasOpen.current) button.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  useLayoutEffect(() => {
+    if (!props.renderContextMenu) setOpen(false);
+  }, [props.renderContextMenu]);
   const contentStyle: CSSProperties = {
     display: 'inline-grid',
     gridTemplateColumns: `${DEFAULT_LEGEND_SYMBOL_WIDTH}px minmax(0, 1fr)`,
@@ -152,6 +163,7 @@ function StandaloneLegendEntry({
       )}
       {interactive ? (
         <span
+          ref={anchor}
           style={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%', width: side ? '100%' : undefined }}
           onMouseOverCapture={(event) => {
             if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
@@ -163,6 +175,16 @@ function StandaloneLegendEntry({
               props.onMouseOut?.(item.seriesName);
             }
           }}
+          onContextMenu={
+            props.renderContextMenu
+              ? (event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  button.current?.focus();
+                  setOpen(true);
+                }
+              : undefined
+          }
         >
           <ActionButton
             ref={button}
@@ -170,6 +192,9 @@ function StandaloneLegendEntry({
             size="S"
             aria-pressed={!hidden}
             aria-describedby={item.description ? descriptionId : undefined}
+            aria-haspopup={props.renderContextMenu ? 'dialog' : undefined}
+            aria-expanded={props.renderContextMenu ? open : undefined}
+            aria-keyshortcuts={props.renderContextMenu ? 'Shift+F10' : undefined}
             UNSAFE_style={{
               fontSize: 12,
               fontWeight: 400,
@@ -184,6 +209,12 @@ function StandaloneLegendEntry({
             onPress={() => props.onClick?.(item.seriesName)}
             onFocus={() => props.onMouseOver?.(item.seriesName)}
             onBlur={() => props.onMouseOut?.(item.seriesName)}
+            onKeyDown={(event) => {
+              if (props.renderContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                event.preventDefault();
+                setOpen(true);
+              } else event.continuePropagation();
+            }}
           >
             <span className="rsc-legend-content" style={contentStyle}>
               {content}
@@ -194,6 +225,18 @@ function StandaloneLegendEntry({
         <span className="rsc-legend-content" style={contentStyle}>
           {content}
         </span>
+      )}
+      {props.renderContextMenu && (
+        <Popover
+          hideArrow
+          triggerRef={anchor}
+          isOpen={open}
+          onOpenChange={setOpen}
+          role="dialog"
+          aria-label={item.label}
+        >
+          {open ? props.renderContextMenu(item.seriesName, () => setOpen(false)) : null}
+        </Popover>
       )}
     </li>
   );

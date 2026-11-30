@@ -32,6 +32,7 @@ const Legend: FC<LegendProps> = ({
   items,
   hiddenSeries,
   colorScheme = 'light',
+  renderContextMenu,
   dataTestId,
   labelLimit,
   titleLimit,
@@ -58,6 +59,7 @@ const Legend: FC<LegendProps> = ({
       position={position}
       align={align}
       labelLimit={labelLimit}
+      renderContextMenu={renderContextMenu}
       dataTestId={dataTestId}
       onClick={onClick}
       onMouseOver={onMouseOver}

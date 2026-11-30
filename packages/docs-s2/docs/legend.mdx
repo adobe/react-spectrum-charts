@@ -290,7 +290,13 @@ function SharedLegend() {
 - `labelLimit` caps label width before truncation; the full description remains available
   on hover and to assistive technology. Hidden symbols keep the same reserved width.
 - `colorScheme` defaults to `light`; supply `dark` alongside a dark Spectrum provider.
-- `onMouseOver` and `onMouseOut` also follow keyboard focus. Without event handlers, entries are static text and symbols, suitable for exports.
+- `onMouseOver` and `onMouseOut` also follow keyboard focus. Without event handlers or a
+  context-menu renderer, entries are static text and symbols, suitable for exports.
+- `renderContextMenu(seriesName, close)` supplies app-owned content in an anchored context
+  dialog. Right-click, Shift+F10, and the context-menu key open it without toggling visibility
+  or bubbling a context menu to the parent. Call `close()` after saving or cancelling;
+  Escape also closes it and focus returns to the entry. Use this instead of `ChartPopover`
+  children in standalone mode.
 - `dataTestId` optionally identifies the standalone list in tests.
 
 Only the standalone props above and the common layout/event props apply to this mode; facets,
