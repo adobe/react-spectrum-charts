@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { ReactElement, ReactNode } from 'react';
+import { ReactElement, ReactNode, useState } from 'react';
 
 import { DONUT_BASE_PADDING, DONUT_SIZE_TIER_CUTPOINTS } from '@spectrum-charts/core-s2/constants';
 import { ChartData } from '@spectrum-charts/vega-spec-builder-s2';
@@ -167,6 +167,31 @@ const DonutVariationChart = ({
         </Donut>
       </Chart>
     </div>
+  );
+};
+
+const DonutPointerVariation = (): ReactElement => {
+  const [lastEvent, setLastEvent] = useState('Hover, click, or right-click a segment or label');
+  return (
+    <>
+      <DonutVariationChart
+        data={[
+          { id: 'alpha', series: 'Alpha', value: 60, shareLabel: '60,0 %' },
+          { id: 'beta', series: 'Beta', value: 40, shareLabel: '40,0 %' },
+        ]}
+        chartProps={{ idKey: 'id' }}
+        donutProps={{
+          onMouseOver: (datum) => setLastEvent(`Enter: ${datum.id}`),
+          onMouseOut: (datum) => setLastEvent(`Leave: ${datum.id}`),
+          onClick: (datum) => setLastEvent(`Click: ${datum.id}`),
+          onContextMenu: (event, datum) => setLastEvent(`Context: ${datum.id} at ${event.clientX}, ${event.clientY}`),
+        }}
+      >
+        <DonutSummary label="Total" valueText="100 units" />
+        <SegmentLabel labelKey="shareLabel" value={false} percent={false} />
+      </DonutVariationChart>
+      <output>{lastEvent}</output>
+    </>
   );
 };
 
@@ -524,7 +549,15 @@ const baseDonutVariations: Variation[] = [
       </DonutVariationChart>
     ),
   },
-
+  {
+    id: 'pointer-callbacks',
+    title: 'Pointer callbacks and formatted labels',
+    description: 'Arc and label callbacks work without inspect; the summary is not a hit target.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['onClick', 'onMouseOver', 'onMouseOut', 'onContextMenu', 'SegmentLabel.labelKey=shareLabel'],
+    render: () => <DonutPointerVariation />,
+  },
   {
     id: 'interactive-children',
     title: 'Inspect and popover',
@@ -877,6 +910,10 @@ const donutCoverage: PropCoverage<DonutProps> = {
   labelSpaceRatio: ['compact-label-space', 'compact-value-labels'],
   metric: ['defaults', 'boolean'],
   name: ['named-interactive'],
+  onClick: ['pointer-callbacks'],
+  onMouseOver: ['pointer-callbacks'],
+  onMouseOut: ['pointer-callbacks'],
+  onContextMenu: ['pointer-callbacks'],
   sortOrder: ['defaults', 'sort-order-data', 'semicircle', 'semicircle-sort-order-data'],
   variant: ['semicircle'],
 };
@@ -893,13 +930,19 @@ const donutSummaryCoverage: PropCoverage<DonutSummaryProps> = {
   label: ['summary-format', 'summary-negative-delta'],
   labelGap: ['summary-label-spacing'],
   numberFormat: ['summary-format', 'semicircle-formatted-summary', 'locale'],
-  valueText: ['summary-value-text', 'summary-fitted-value', 'summary-all-hidden', 'summary-hidden-value'],
+  valueText: [
+    'summary-value-text',
+    'summary-fitted-value',
+    'summary-all-hidden',
+    'summary-hidden-value',
+    'pointer-callbacks',
+  ],
 };
 
 const segmentLabelCoverage: PropCoverage<SegmentLabelProps> = {
   fontSize: ['compact-value-labels'],
   fontWeight: ['compact-value-labels'],
-  labelKey: ['segment-label-key'],
+  labelKey: ['segment-label-key', 'pointer-callbacks'],
   labelMode: ['segment-label-modes', 'hidden-deemphasized-labels'],
   percent: ['segment-label-percent'],
   percentFormat: ['segment-label-percent-format', 'locale'],

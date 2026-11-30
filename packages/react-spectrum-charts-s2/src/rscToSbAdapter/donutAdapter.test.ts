@@ -27,7 +27,20 @@ describe('getDonutOptions()', () => {
     expect(options.chartPopovers).toHaveLength(0);
     expect(options.chartInspects).toHaveLength(0);
     expect(options.donutSummaries).toHaveLength(0);
+    expect(options.hasOnClick).toBe(false);
+    expect(options.hasOnContextMenu).toBe(false);
+    expect(options.hasOnMouseInput).toBeUndefined();
   });
+  it.each(['onClick', 'onContextMenu', 'onMouseOver', 'onMouseOut'] as const)(
+    'converts %s to interaction flags without serializing the callback',
+    (callback) => {
+      const options = getDonutOptions({ [callback]: jest.fn() }, childrenToOptions);
+      expect(options).not.toHaveProperty(callback);
+      expect(options.hasOnClick).toBe(callback === 'onClick');
+      expect(options.hasOnContextMenu).toBe(callback === 'onContextMenu');
+      expect(options.hasOnMouseInput).toBe(callback === 'onMouseOver' || callback === 'onMouseOut' ? true : undefined);
+    }
+  );
   it('preserves externally formatted summary text and labels', () => {
     const options = getDonutOptions(
       {

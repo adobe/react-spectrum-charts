@@ -239,12 +239,14 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
   const groupMark: Mark = {
     type: 'group',
     name: `${donutOptions.name}_summaryGroup`,
+    interactive: false,
     marks: [],
   };
   if (!hideValue) {
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_summaryValue`,
+      interactive: false,
       from: { data: `${donutOptions.name}_summaryData` },
       encode: getSummaryValueEncode(options),
     });
@@ -253,6 +255,7 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_summaryLabel`,
+      interactive: false,
       from: { data: `${donutOptions.name}_summaryData` },
       encode: getSummaryLabelEncode({ ...options, label }),
     });
@@ -261,6 +264,7 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_summaryDelta`,
+      interactive: false,
       from: { data: `${donutOptions.name}_summaryData` },
       encode: getSummaryDeltaEncode({ ...options, delta }),
     });
@@ -279,12 +283,14 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
   const groupMark: Mark = {
     type: 'group',
     name: `${donutOptions.name}_percentText`,
+    interactive: false,
     marks: [],
   };
   if (!hideValue) {
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryValue`,
+      interactive: false,
       from: { data: dataName },
       encode: getSummaryValueEncode(options),
     });
@@ -293,6 +299,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryLabel`,
+      interactive: false,
       from: { data: dataName },
       encode: getSummaryLabelEncode({ ...options, label }),
     });
@@ -301,6 +308,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryDelta`,
+      interactive: false,
       from: { data: dataName },
       encode: getSummaryDeltaEncode({ ...options, delta }),
     });
