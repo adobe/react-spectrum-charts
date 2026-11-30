@@ -13,8 +13,8 @@ import { createElement } from 'react';
 
 import { DEFAULT_COLOR } from '@spectrum-charts/core-s2/constants';
 
-import { ChartPopover } from '../components/ChartPopover/index.js';
 import { ChartInspect } from '../components/ChartInspect/index.js';
+import { ChartPopover } from '../components/ChartPopover/index.js';
 import { DonutSummary } from '../components/DonutSummary/index.js';
 import { SegmentLabel } from '../components/SegmentLabel/index.js';
 import { childrenToOptions } from './childrenAdapter.js';
@@ -27,6 +27,19 @@ describe('getDonutOptions()', () => {
     expect(options.chartPopovers).toHaveLength(0);
     expect(options.chartInspects).toHaveLength(0);
     expect(options.donutSummaries).toHaveLength(0);
+  });
+  it('preserves externally formatted summary text and labels', () => {
+    const options = getDonutOptions(
+      {
+        children: [
+          createElement(DonutSummary, { valueText: '1,234 units' }),
+          createElement(SegmentLabel, { labelKey: 'shareLabel', value: false, percent: false }),
+        ],
+      },
+      childrenToOptions
+    );
+    expect(options.donutSummaries).toEqual([{ valueText: '1,234 units' }]);
+    expect(options.segmentLabels).toEqual([{ labelKey: 'shareLabel', value: false, percent: false }]);
   });
   it('should convert popover children to chartPopovers array', () => {
     const options = getDonutOptions({ children: [createElement(ChartPopover)] }, childrenToOptions);

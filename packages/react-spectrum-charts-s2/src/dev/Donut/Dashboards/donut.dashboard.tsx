@@ -159,12 +159,7 @@ const DonutVariationChart = ({
   }
   return (
     <div style={{ width: '100%', minWidth: 0 }}>
-      <Chart
-        {...chartProps}
-        animationTypes={animationTypes}
-        renderer={renderer}
-        {...overrides}
-      >
+      <Chart {...chartProps} animationTypes={animationTypes} renderer={renderer} {...overrides}>
         {siblings?.(chartData as DonutVariationDatum[])}
         <Donut {...donutProps} emphasizedItems={emphasizedItems}>
           {children}
@@ -276,6 +271,44 @@ const baseDonutVariations: Variation[] = [
     ),
   },
   {
+    id: 'summary-value-text',
+    title: 'Externally formatted summary',
+    description: 'Keeps a supplied center value when all metrics are zero.',
+    dataset: 'zero-values',
+    usesDashboardDataset: false,
+    coverage: ['DonutSummary.valueText'],
+    render: () => (
+      <DonutVariationChart data={zeroDonutData} donutProps={{ color: 'browser', metric: 'count' }}>
+        <DonutSummary label="Total" valueText="No units" />
+      </DonutVariationChart>
+    ),
+  },
+
+  {
+    id: 'summary-fitted-value',
+    title: 'Fitted summary value',
+    description: 'Shrinks a long supplied total before truncating, with a readable 12px minimum.',
+    dataset: 'canonical',
+    coverage: ['DonutSummary.valueText'],
+    render: () => (
+      <DonutVariationChart>
+        <DonutSummary valueText="888,888,888" />
+      </DonutVariationChart>
+    ),
+  },
+  {
+    id: 'summary-all-hidden',
+    title: 'Supplied summary with all segments hidden',
+    description: 'Keeps the supplied summary while the chart displays an empty ring.',
+    dataset: 'canonical',
+    coverage: ['DonutSummary.valueText', 'Chart.hiddenSeries=[all]'],
+    render: () => (
+      <DonutVariationChart chartProps={(data) => ({ hiddenSeries: data.map(({ series }) => series) })}>
+        <DonutSummary label="Total" valueText="100 units" />
+      </DonutVariationChart>
+    ),
+  },
+  {
     id: 'summary-hidden-value',
     title: 'Summary without value',
     description: 'Keeps the center label while hiding the calculated metric.',
@@ -283,10 +316,11 @@ const baseDonutVariations: Variation[] = [
     coverage: ['DonutSummary.hideValue=true'],
     render: () => (
       <DonutVariationChart>
-        <DonutSummary hideValue label="Visitors" />
+        <DonutSummary hideValue label="Visitors" valueText="Hidden override" />
       </DonutVariationChart>
     ),
   },
+
   {
     id: 'summary-positive-delta',
     title: 'Positive summary delta',
@@ -427,6 +461,7 @@ const baseDonutVariations: Variation[] = [
       </DonutVariationChart>
     ),
   },
+
   {
     id: 'interactive-children',
     title: 'Inspect and popover',
@@ -753,7 +788,9 @@ export const DonutDashboard = (): ReactElement => (
     datasets={donutDatasetOptions}
     filters={donutVariationFilters}
     getSizeDescription={(size, viewMode) =>
-      `Full-circle diameter: ${Math.round(getEffectiveDonutDiameter(size, viewMode))}px; both variants fill the container width, with ${DONUT_BASE_PADDING}px minimum padding on each side.`
+      `Full-circle diameter: ${Math.round(
+        getEffectiveDonutDiameter(size, viewMode)
+      )}px; both variants fill the container width, with ${DONUT_BASE_PADDING}px minimum padding on each side.`
     }
     initialSize={getDonutContainerSize(200, 'none')}
     initialDataset="standard"
@@ -781,10 +818,16 @@ const donutCoverage: PropCoverage<DonutProps> = {
 };
 
 const donutSummaryCoverage: PropCoverage<DonutSummaryProps> = {
-  delta: ['summary-positive-delta', 'summary-negative-delta', 'semicircle-negative-delta', 'semicircle-all-summary-options'],
+  delta: [
+    'summary-positive-delta',
+    'summary-negative-delta',
+    'semicircle-negative-delta',
+    'semicircle-all-summary-options',
+  ],
   hideValue: ['summary-hidden-value', 'semicircle-hidden-value-summary'],
   label: ['summary-format', 'summary-negative-delta'],
   numberFormat: ['summary-format', 'semicircle-formatted-summary', 'locale'],
+  valueText: ['summary-value-text', 'summary-fitted-value', 'summary-all-hidden', 'summary-hidden-value'],
 };
 
 const segmentLabelCoverage: PropCoverage<SegmentLabelProps> = {
@@ -833,9 +876,7 @@ const chartCoverage: SiblingCoverage<ChartProps> = {
   animationTypes: { skip: 'Covered by the dashboard animation switches' },
   backgroundColor: ['dark-background'],
   colors: ['boolean'],
-  colorScheme: ['dark-background'],
   emptyStateText: ['empty-state'],
-  hiddenSeries: ['controlled-hidden-series'],
   highlightedItem: ['controlled-highlighted-item'],
   highlightedSeries: ['controlled-highlighted-series'],
   idKey: ['controlled-highlighted-item'],

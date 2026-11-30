@@ -9,9 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Content, Heading, Text } from '@react-spectrum/s2';
 import React, { Children, ReactElement, ReactNode, isValidElement } from 'react';
 
+import { Content, Heading, Text } from '@react-spectrum/s2';
 import {
   ChartInspect,
   ChartPopover,
@@ -290,6 +290,7 @@ export const DonutSurveyPlayground = () => (
 
 const summaryControls: PlaygroundControl[] = [
   { name: 'label', type: 'text', defaultValue: 'Visitors' },
+  { name: 'valueText', type: 'text', defaultValue: '' },
   {
     name: 'numberFormat',
     type: 'select',
@@ -310,11 +311,12 @@ export const DonutSummaryPlayground = () => (
     previewSize={getDonutPreviewSize}
     controls={summaryControls}
     component="DonutSummary"
-    render={({ label, numberFormat, delta, hideValue, locale }) => (
+    render={({ label, numberFormat, delta, hideValue, locale, valueText }) => (
       <Chart data={browserData} locale={locale as Locale | undefined}>
         <Donut metric="count" color="browser">
           <DonutSummary
             label={(label ?? 'Visitors') as string}
+            valueText={typeof valueText === 'string' && valueText !== '' ? valueText : undefined}
             numberFormat={numberFormat as string | undefined}
             delta={optional(delta) ? Number(delta) : undefined}
             hideValue={hideValue as boolean | undefined}

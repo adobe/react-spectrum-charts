@@ -27,6 +27,7 @@ import {
   DONUT_SUMMARY_MIN_RADIUS_S2,
   DONUT_SUMMARY_VALUE_FONT_SIZES,
   FILTERED_TABLE,
+  TABLE,
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
@@ -135,13 +136,13 @@ const applyDonutSummaryPropDefaults = (
  */
 export const getDonutSummaryData = (donutOptions: DonutSpecOptions): SourceData[] => {
   const donutSummary = getDonutSummary(donutOptions);
-  if (!donutSummary || donutOptions.isBoolean) {
+  if (!donutSummary || (donutOptions.isBoolean && donutSummary.valueText === undefined)) {
     return [];
   }
   return [
     {
       name: `${donutOptions.name}_summaryData`,
-      source: FILTERED_TABLE,
+      source: donutSummary.valueText !== undefined ? TABLE : FILTERED_TABLE,
       transform: [
         {
           type: 'aggregate',
@@ -165,10 +166,21 @@ export const getDonutSummarySignals = (donutOptions: DonutSpecOptions): Signal[]
     return [];
   }
   const { name } = donutOptions;
-  return [
-    { name: `${name}_summaryValueFontSize`, update: getSizeTierValueExpr(name, DONUT_SUMMARY_VALUE_FONT_SIZES) },
+  const tierValueFontSize = getSizeTierValueExpr(name, DONUT_SUMMARY_VALUE_FONT_SIZES);
+  let valueFontSize = tierValueFontSize;
+  if (donutSummary.valueText !== undefined) {
+    const textWidth = `getLabelWidth(${JSON.stringify(donutSummary.valueText)}, 800, ${tierValueFontSize})`;
+    const aspectRatio = `(${textWidth}) / (${tierValueFontSize})`;
+    const diameter = `2 * max(0, ${getDonutInnerRadiusExpr(donutOptions)} - 2)`;
+    // Fit the text's full rectangle inside the hole, independently of caption placement.
+    const fittedSize = `floor((${diameter}) / sqrt(pow(${aspectRatio}, 2) + 1))`;
+    valueFontSize = `min(${tierValueFontSize}, max(12, ${fittedSize}))`;
+  }
+  const signals: Signal[] = [
+    { name: `${name}_summaryValueFontSize`, update: valueFontSize },
     { name: `${name}_summaryLabelFontSize`, update: getSizeTierValueExpr(name, DONUT_SUMMARY_LABEL_FONT_SIZES) },
   ];
+  return signals;
 };
 
 /**
@@ -235,7 +247,8 @@ export const getDonutSummaryGroupMark = (options: DonutSummarySpecOptions): Grou
  * @returns GroupMark
  */
 export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions): GroupMark => {
-  const { donutOptions, hideValue, label, delta } = options;
+  const { donutOptions, hideValue, label, delta, valueText } = options;
+  const dataName = valueText !== undefined ? `${donutOptions.name}_summaryData` : `${donutOptions.name}_booleanData`;
   const groupMark: Mark = {
     type: 'group',
     name: `${donutOptions.name}_percentText`,
@@ -245,7 +258,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryValue`,
-      from: { data: `${donutOptions.name}_booleanData` },
+      from: { data: dataName },
       encode: getSummaryValueEncode(options),
     });
   }
@@ -253,7 +266,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryLabel`,
-      from: { data: `${donutOptions.name}_booleanData` },
+      from: { data: dataName },
       encode: getSummaryLabelEncode({ ...options, label }),
     });
   }
@@ -261,7 +274,7 @@ export const getBooleanDonutSummaryGroupMark = (options: DonutSummarySpecOptions
     groupMark.marks?.push({
       type: 'text',
       name: `${donutOptions.name}_booleanSummaryDelta`,
-      from: { data: `${donutOptions.name}_booleanData` },
+      from: { data: dataName },
       encode: getSummaryDeltaEncode({ ...options, delta }),
     });
   }
@@ -308,6 +321,7 @@ export const getSummaryValueEncode = (
 ): Partial<Record<EncodeEntryName, TextEncodeEntry>> => {
   const { donutOptions } = options;
   const text = getSummaryValueText(options);
+  const textExpr = options.valueText !== undefined ? JSON.stringify(options.valueText) : getTextRuleExpr(text);
   const fontSize = `${donutOptions.name}_summaryValueFontSize`;
   const limit = getSummaryValueLimit(options);
   return {
@@ -316,7 +330,7 @@ export const getSummaryValueEncode = (
       y: { signal: getDonutSummaryAnchorYSignal(options) },
       dy: { signal: getDonutSummaryLayout(options).value },
       text,
-      fontSize: getSummaryTextFontSize(donutOptions, getTextRuleExpr(text), fontSize, 800, limit.signal),
+      fontSize: getSummaryTextFontSize(donutOptions, textExpr, fontSize, 800, limit.signal),
       fontWeight: { value: 800 }, // S2 font weight for value
       align: { value: 'center' },
       baseline: { value: 'middle' },
@@ -333,7 +347,9 @@ export const getSummaryValueEncode = (
 export const getSummaryValueText = ({
   donutOptions,
   numberFormat,
+  valueText,
 }: DonutSummarySpecOptions): ProductionRule<TextValueRef> => {
+  if (valueText !== undefined) return { value: valueText };
   if (donutOptions.isBoolean) {
     return { signal: `format(datum['${donutOptions.metric}'], '.0%')` };
   }

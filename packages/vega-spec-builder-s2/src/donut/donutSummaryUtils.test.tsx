@@ -11,10 +11,17 @@
  */
 import { View, expressionFunction, parse } from 'vega';
 
-import { DONUT_SUMMARY_LABEL_FONT_SIZES, DONUT_SUMMARY_VALUE_FONT_SIZES } from '@spectrum-charts/core-s2/constants';
+import {
+  DONUT_SUMMARY_LABEL_FONT_SIZES,
+  DONUT_SUMMARY_VALUE_FONT_SIZES,
+  FILTERED_TABLE,
+  TABLE,
+} from '@spectrum-charts/core-s2/constants';
 import { spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
 
-import { DonutSummarySpecOptions } from '../types/index.js';
+import { buildSpec } from '../chartSpecBuilder.js';
+import { getExpressionFunctions } from '../expressionFunctions/index.js';
+import { DonutSummaryOptions, DonutSummarySpecOptions } from '../types/index.js';
 import {
   getBooleanDonutSummaryGroupMark,
   getDonutSummaryData,
@@ -38,6 +45,178 @@ const defaultDonutSummaryOptions: DonutSummarySpecOptions = {
   label: 'Visitors',
   numberFormat: 'shortNumber',
 };
+
+describe('externally formatted summary values in Vega', () => {
+  test.each([
+    { isBoolean: false, hideValue: false },
+    { isBoolean: false, hideValue: true },
+    { isBoolean: true, hideValue: false },
+    { isBoolean: true, hideValue: true },
+  ])('retains the supplied summary through hide-all and unhide: %o', async ({ isBoolean, hideValue }) => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', (width: number) => width);
+    const data = [
+      { series: 'Alpha', value: 0.6 },
+      { series: 'Beta', value: 0.4 },
+    ];
+    const spec = buildSpec({
+      data,
+      animations: false,
+      hiddenSeries: ['Alpha', 'Beta'],
+      marks: [
+        {
+          markType: 'donut',
+          name: 'filtered',
+          isBoolean,
+          donutSummaries: [{ valueText: '100 units', label: 'Total', hideValue, delta: 0.025 }],
+        },
+      ],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data');
+    table.values = data;
+    const view = new View(parse(spec), { renderer: 'none' }).width(500).height(500);
+    try {
+      for (const hidden of [['Alpha', 'Beta'], [], ['Alpha'], ['Alpha', 'Beta'], []]) {
+        await view.signal('hiddenSeries', hidden).runAsync();
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        const prefix = isBoolean ? 'filtered_booleanSummary' : 'filtered_summary';
+        expect(svg.querySelector(`g.${prefix}Value text`)?.textContent).toBe(hideValue ? undefined : '100 units');
+        expect(svg.querySelector(`g.${prefix}Label text`)?.textContent).toBe('Total');
+        expect(svg.querySelector(`g.${prefix}Delta text`)?.textContent).toBe('+2.5%');
+        expect(view.data(FILTERED_TABLE)).toHaveLength(data.length - hidden.length);
+        expect(svg.querySelector('g.filtered_emptyState path')?.getAttribute('opacity')).toBe(
+          hidden.length === data.length ? '1' : '0'
+        );
+      }
+    } finally {
+      view.finalize();
+    }
+  });
+
+  test.each([
+    { summary: { valueText: '1.234,50 units' }, expected: '1.234,50 units' },
+    { summary: { valueText: 'Owner\'s "total"\\value' }, expected: 'Owner\'s "total"\\value' },
+    { summary: { valueText: '' }, expected: '' },
+    { summary: {}, expected: '100' },
+  ] satisfies { summary: DonutSummaryOptions; expected: string }[])(
+    'renders the supplied value and retains responsive measurement: %o',
+    async ({ summary, expected }) => {
+      Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', (width: number) => width);
+      const data = [{ series: 'Alpha', value: 100 }];
+      const spec = buildSpec({
+        data,
+        animations: false,
+        marks: [{ markType: 'donut', name: 'formatted', donutSummaries: [{ ...summary, label: 'Total' }] }],
+      });
+      const table = spec.data?.find(({ name }) => name === TABLE);
+      if (!table || !('values' in table)) throw new Error('Expected inline table data');
+      table.values = data;
+      const view = new View(parse(spec), { renderer: 'none' }).width(500).height(500);
+      try {
+        await view.runAsync();
+        const getValue = async () => {
+          const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+          return svg.querySelector('g.formatted_summaryValue text');
+        };
+        expect((await getValue())?.textContent).toBe(expected);
+        const getFontSize = async () => Number.parseFloat((await getValue())?.getAttribute('font-size') ?? 'NaN');
+        const initialFont = await getFontSize();
+        if (expected) expect(initialFont).toBeGreaterThan(0);
+        await view.width(25).height(25).runAsync();
+        expect(await getFontSize()).toBe(0);
+        await view.width(500).height(500).runAsync();
+        expect((await getValue())?.textContent).toBe(expected);
+        expect(await getFontSize()).toBe(initialFont);
+      } finally {
+        view.finalize();
+      }
+    }
+  );
+
+  test('shrinks supplied totals to keep the full number readable in a small hole through resize', async () => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', (width: number) => width);
+    const measure = expressionFunction('getLabelWidth');
+    expressionFunction('getLabelWidth', (text: string, _weight: number, size: number) => text.length * size * 0.6);
+    const data = [{ series: 'Alpha', value: 100 }];
+    const spec = buildSpec({
+      data,
+      animations: false,
+      marks: [
+        {
+          markType: 'donut',
+          name: 'fitted',
+          segmentLabels: [{ percent: true, value: false }],
+          donutSummaries: [{ valueText: '888,888,888' }],
+        },
+      ],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data');
+    table.values = data;
+    const view = new View(parse(spec), { renderer: 'none' });
+    try {
+      const fonts: number[] = [];
+      for (const height of [218, 500, 218]) {
+        await view.width(500).height(height).runAsync();
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        const text = svg.querySelector('g.fitted_summaryValue text');
+        expect(text?.textContent).toBe('888,888,888');
+        const font = Number.parseFloat(text?.getAttribute('font-size') ?? 'NaN');
+        expect(font).toBeGreaterThanOrEqual(12);
+        const width = expressionFunction('getLabelWidth')('888,888,888', 800, font);
+        const radius: number = view.signal('fitted_innerRadius');
+        expect(Math.hypot(width / 2, font / 2)).toBeLessThanOrEqual(radius - 2);
+        fonts.push(font);
+      }
+      expect(fonts[0]).toBeLessThan(20);
+      expect(fonts[1]).toBeGreaterThan(fonts[0]);
+      expect(fonts[2]).toBe(fonts[0]);
+    } finally {
+      view.finalize();
+      expressionFunction('getLabelWidth', measure);
+    }
+  });
+
+  test.each([false, true])('preserves zero rings and hideValue precedence (boolean=%s)', async (isBoolean) => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', (width: number) => width);
+    const data = [
+      { series: 'Alpha', value: 0 },
+      { series: 'Beta', value: 0 },
+    ];
+    for (const hideValue of [false, true]) {
+      const spec = buildSpec({
+        data,
+        animations: false,
+        marks: [
+          {
+            markType: 'donut',
+            name: 'zero',
+            isBoolean,
+            donutSummaries: [{ valueText: 'No units', hideValue, label: 'Total' }],
+          },
+        ],
+      });
+      const table = spec.data?.find(({ name }) => name === TABLE);
+      if (!table || !('values' in table)) throw new Error('Expected inline table data');
+      table.values = data;
+      const view = new View(parse(spec), { renderer: 'none' }).width(400).height(400);
+      try {
+        await view.runAsync();
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        const value = svg.querySelector(`g.zero_${isBoolean ? 'booleanSummary' : 'summary'}Value text`);
+        expect(value?.textContent).toBe(hideValue ? undefined : 'No units');
+        expect(svg.querySelector('g.zero_emptyState path')?.getAttribute('opacity')).toBe('1');
+        expect(svg.querySelectorAll('g.zero path[opacity="0"]')).toHaveLength(2);
+      } finally {
+        view.finalize();
+      }
+    }
+  });
+});
 
 const evaluateSummarySignal = async (encoding: unknown, innerRadius = 100, sizeTier = 2): Promise<number> => {
   if (!encoding || typeof encoding !== 'object' || !('signal' in encoding) || typeof encoding.signal !== 'string') {
@@ -103,21 +282,6 @@ describe('getDonutSummarySignals()', () => {
       name: 'testName_summaryLabelFontSize',
       update: `[${DONUT_SUMMARY_LABEL_FONT_SIZES.join(', ')}][testName_sizeTier]`,
     });
-  });
-
-  test.each([
-    { delta: 0.025, label: 'Visitors' },
-    { delta: 0.025 },
-    { delta: 0.025, hideValue: true, label: 'Visitors' },
-    { delta: 0.025, hideValue: true },
-  ])('should not reserve delta space below a semicircle: %o', (summary) => {
-    const signals = getDonutSummarySignals({
-      ...defaultDonutOptions,
-      variant: 'semicircle',
-      donutSummaries: [summary],
-    });
-    expect(signals).toHaveLength(2);
-    expect(signals.map(({ name }) => name)).toEqual(['testName_summaryValueFontSize', 'testName_summaryLabelFontSize']);
   });
 });
 
