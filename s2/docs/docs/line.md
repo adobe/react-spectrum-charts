@@ -1,5 +1,7 @@
 # Line
 
+`onMouseOver` and `onMouseOut` receive the original point datum when the pointer enters or leaves a point's interaction region, using the configured nearest/item interaction mode. They work without a tooltip or click handler. These callbacks are separate from `ChartInspect` rendering; clear external highlights when the chart is replaced or unmounted as well as on pointer leave.
+
 **Stage:** Alpha
 
 Line charts show how values change over time. Each series becomes a line through its data points, plotted by `dimension` on the x-axis and `metric` on the y-axis.
@@ -937,7 +939,7 @@ Set `animationTypes={['hover']}` to turn off draw-in only, or `animations={false
 | `dualMetricAxis` — Enables dual metric axis mode where the last series uses a secondary axis with independent scale | `boolean` | – |
 | `gradient` — Fills the area under the line with its color, fading to transparent. Use on charts with a single line. | `boolean` | – |
 | `hoverLabelKey` — Data field key to display in the hover value label. Defaults to the `metric` field. Use this to show a pre-formatted or alternate field (e.g. `'displayValue'`) instead of the raw metric. | `string` | – |
-| `interactionMode` — Sets how hovering picks a point: `'nearest'` uses the closest point, `'item'` only the point under the pointer. | `"dimension" \| "item" \| "nearest"` | `'nearest'` |
+| `interactionMode` — `'nearest'` uses the closest point; `'item'` only a point under the pointer. `'adaptive'` picks a series within 4px of its rendered curve, otherwise all series at the nearest date. Adaptive inspect data includes `rscHoverTarget: 'item' \| 'dimension'`. | `"dimension" \| "item" \| "nearest"` | `'nearest'` |
 | `interpolate` — Sets the interpolation method for the line. `basis` doesn't pass through the data, so it draws no points. | `InterpolationType` | – |
 | `isMethodLast` — With `isSparkline`, draws a static point on the last row of the chart data. | `boolean` | – |
 | `isSparkline` — Renders the line as a sparkline. With `isMethodLast`, draws a static point on the last data point. | `boolean` | – |
@@ -949,6 +951,8 @@ Set `animationTypes={['hover']}` to turn off draw-in only, or `animations={false
 | `name` — Sets the name of the component. | `string` | `'line0'` |
 | `onClick` — Called with the row's data when a point is clicked. | `MarkCallback` | – |
 | `onContextMenu` — Called with the event and the row's data when a point is right-clicked. Use it to show a custom context menu. Use `contextMenuMode` to control which marks can trigger it. | `ContextMenuCallback` | – |
+| `onMouseOut` — Called with the point's data when leaving its interaction region. | `MarkCallback` | – |
+| `onMouseOver` — Called with the hovered point's data when entering its interaction region. | `MarkCallback` | – |
 | `opacity` — Opacity or key in the data that is used as the opacity facet | `OpacityFacet` | – |
 | `otherSeriesColor` — Color for series outside `primarySeries`, as a Spectrum color token or CSS color. | `string` | – |
 | `padding` — Sets the chart area padding, this is a ratio from 0 to 1 for categorical scales (point) and a pixel value for continuous scales (time, linear) | `number` | – |
