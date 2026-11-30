@@ -11,6 +11,7 @@
  */
 import { formatLocale } from 'd3-format';
 import { FontWeight, Locale, NumberLocale, TimeLocale } from 'vega';
+import { toString as toVegaString } from 'vega-util';
 
 import {
   ANIMATION_HOVER_SPEED,
@@ -263,7 +264,7 @@ const getMaxLabelWidth = (
   fontWeight: FontWeight,
   fontSize: number
 ): number =>
-  rows.reduce((width, row) => Math.max(width, getLabelWidth(String(row[field] ?? ''), fontWeight, fontSize)), 0);
+  rows.reduce((width, row) => Math.max(width, getLabelWidth(toVegaString(row[field]) ?? '', fontWeight, fontSize)), 0);
 
 /**
  * Gets the smallest top y of a donut label's collision boxes.
