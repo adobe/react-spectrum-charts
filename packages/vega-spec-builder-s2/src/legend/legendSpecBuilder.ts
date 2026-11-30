@@ -216,7 +216,7 @@ export const formatFacetRefsWithPresets = (
  * @returns
  */
 const getCategoricalLegend = (facets: Facet[], options: LegendSpecOptions, userMeta: UserMeta): Legend => {
-  const { name, position, title, labelLimit, titleLimit } = options;
+  const { name, position, title, labelLimit, titleLimit, labelWrap } = options;
   const legend: Legend = {
     fill: `${name}Entries`,
     direction: ['top', 'bottom'].includes(position) ? 'horizontal' : 'vertical',
@@ -233,6 +233,7 @@ const getCategoricalLegend = (facets: Facet[], options: LegendSpecOptions, userM
     if (title !== undefined) legend.title = { signal: `${hasEntries} ? ${JSON.stringify(title)} : null` };
   }
   if (titleLimit !== undefined) legend.titleLimit = titleLimit;
+  if (labelWrap && labelWrap > 1) legend.gridAlign = 'none';
   return legend;
 };
 

@@ -36,6 +36,7 @@ import {
   SegmentLabelProps,
   TitleProps,
 } from '../../../types/index.js';
+import { WrappedLabels } from '../../Legend/Coverage/LegendWrapping.story.js';
 import { AlignedRows, ContextMenu, Page, SharedLegendExample } from '../../Legend/Coverage/StandaloneLegend.story.js';
 import {
   Variation,
@@ -690,6 +691,16 @@ const baseDonutVariations: Variation[] = [
 
 const legendVariations: Variation[] = [
   {
+    id: 'legend-wrapped-labels',
+    title: 'Wrapped legend labels',
+    description: 'Wraps long chart-internal labels to a bounded number of lines.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Legend.labelWrap'],
+    render: () => <WrappedLabels {...WrappedLabels.args} />,
+  },
+
+  {
     id: 'legend-standalone-columns',
     title: 'Aligned standalone columns',
     description: 'Keeps incomplete legend rows aligned with the first row.',
@@ -1013,6 +1024,7 @@ const chartPopoverCoverage: SiblingCoverage<ChartPopoverProps> = {
 };
 
 const legendCoverage: SiblingCoverage<LegendProps> = {
+  labelWrap: ['legend-wrapped-labels'],
   items: ['legend-standalone'],
   hiddenSeries: ['legend-standalone'],
   align: ['legend-standalone-side'],

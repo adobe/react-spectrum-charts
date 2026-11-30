@@ -27,6 +27,7 @@ import {
   COLOR_SCALE,
   CONTROLLED_HIGHLIGHTED_SERIES,
   CONTROLLED_HIGHLIGHTED_TABLE,
+  DEFAULT_FONT_SIZE,
   DEFAULT_LEGEND_COLUMN_PADDING,
   DEFAULT_LEGEND_LABEL_LIMIT,
   DEFAULT_LEGEND_SYMBOL_WIDTH,
@@ -55,7 +56,6 @@ import {
   FacetRef,
   FacetType,
   LegendDescription,
-  LegendLabel,
   LegendSpecOptions,
   Position,
   SecondaryFacetType,
@@ -115,7 +115,7 @@ export const getHiddenEntriesFilter = (hiddenEntries: string[], name: string): F
 export const getEncodings = (facets: Facet[], legendOptions: LegendSpecOptions, userMeta: UserMeta): LegendEncode => {
   const symbolEncodings = getSymbolEncodings(facets, legendOptions);
   const hoverEncodings = getHoverEncodings(legendOptions, userMeta);
-  const legendLabelsEncodings = getLegendLabelsEncodings(legendOptions.name, legendOptions.legendLabels);
+  const legendLabelsEncodings = getLegendLabelsEncodings(legendOptions);
   const showHideEncodings = getShowHideEncodings(legendOptions);
   const clickEncodings = getClickEncodings(legendOptions);
   // merge the encodings together
@@ -128,7 +128,22 @@ export const getEncodings = (facets: Facet[], legendOptions: LegendSpecOptions, 
   ]);
 };
 
-const getLegendLabelsEncodings = (name: string, legendLabels: LegendLabel[] | undefined): LegendEncode => {
+const getLegendLabelsEncodings = ({ name, legendLabels, labelLimit, labelWrap }: LegendSpecOptions): LegendEncode => {
+  if (labelWrap && labelWrap > 1) {
+    const resolvedLabel = legendLabels
+      ? `indexof(pluck(${name}_labels, 'seriesName'), datum.value) > -1 ? ${name}_labels[indexof(pluck(${name}_labels, 'seriesName'), datum.value)].label : datum.value`
+      : 'datum.value';
+    const wrapWidth = `${labelLimit ?? DEFAULT_LEGEND_LABEL_LIMIT}`;
+    const lines = `wrapLabelText(${resolvedLabel}, ${wrapWidth}, ${labelWrap})`;
+    return {
+      labels: {
+        update: {
+          text: { signal: lines },
+          dy: { signal: `-(length(${lines}) - 1) * ${DEFAULT_FONT_SIZE / 2}` },
+        },
+      },
+    };
+  }
   if (legendLabels) {
     return {
       labels: {

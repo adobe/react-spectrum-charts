@@ -50,6 +50,8 @@ export interface LegendOptions {
   legendLabels?: LegendLabel[];
   /** Max label width in pixels before truncating; also sets the column width of bottom/top legends. Defaults to `184`. */
   labelLimit?: number;
+  /** Maximum lines per label; preferredColumns supplies the wrap width, otherwise labelLimit does. Defaults to 1. */
+  labelWrap?: number;
   /** Symbol outline line type: a data field to facet by, or a static value like `{ value: 'dashed' }`. */
   lineType?: LineTypeFacet;
   /** Symbol outline width: a data field to facet by, or a static value like `{ value: 'L' }`. */
