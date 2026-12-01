@@ -9,9 +9,14 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { createElement } from 'react';
+
 import { renderHook } from '@testing-library/react';
 import { View } from 'vega';
 
+import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
+
+import { ChartInspect, Line } from '../components/index.js';
 import { useChartContext } from '../context/RscChartContext.js';
 import { RscChartProps } from '../types/index.js';
 import useAxisLabelOnClickDetails from './useAxisLabelOnClickDetails.js';
@@ -68,7 +73,9 @@ const makeFakeView = () =>
     tooltip: jest.fn(),
     signal: jest.fn(),
     addEventListener: jest.fn(),
-  }) as unknown as View;
+    getState: jest.fn(() => ({ signals: { line0_hoveredItem: null } })),
+    addSignalListener: jest.fn(),
+  } as unknown as View);
 
 const fire = (view: View, type: string, item: unknown) => {
   (view.addEventListener as jest.Mock).mock.calls
@@ -134,6 +141,56 @@ describe('useNewChartView', () => {
     expect(onMouseOver).toHaveBeenCalledWith('a');
   });
 
+  test('uses the Vega hover signal for line callbacks, retaining the listener and current point across renders', () => {
+    const firstOver = jest.fn();
+    const onMouseOut = jest.fn();
+    mockUseMarkMouseInputDetails.mockReturnValue([
+      { markName: 'line0', hoverSignal: 'line0_hoveredItem', onMouseOver: firstOver, onMouseOut },
+    ]);
+    const { result, rerender } = renderOnNewView();
+    const view = makeFakeView();
+    result.current(view);
+    const [, listener] = (view.addSignalListener as jest.Mock).mock.calls[0];
+    const first = { rscMarkId: 1, rscSeriesId: 'a' };
+    const second = { rscMarkId: 2, rscSeriesId: 'a' };
+    listener('line0_hoveredItem', first);
+    const onMouseOver = jest.fn();
+    mockUseMarkMouseInputDetails.mockReturnValue([
+      { markName: 'line0', hoverSignal: 'line0_hoveredItem', onMouseOver, onMouseOut },
+    ]);
+    rerender({ legend: legendProps });
+    listener('line0_hoveredItem', { ...first });
+    fire(view, 'mouseover', sceneItem('mark', 'line0_voronoi', first));
+    listener('line0_hoveredItem', second);
+    listener('line0_hoveredItem', null);
+    expect(firstOver.mock.calls).toEqual([[first]]);
+    expect(onMouseOver.mock.calls).toEqual([[second]]);
+    expect(onMouseOut.mock.calls).toEqual([[first], [second]]);
+    expect(view.addSignalListener).toHaveBeenCalledTimes(1);
+  });
+
+  test('supports adding a callback to an already-interactive line without replacing its view', () => {
+    mockUseMarkMouseInputDetails.mockImplementation(
+      jest.requireActual<typeof import('./useMarkMouseInputDetails.js')>('./useMarkMouseInputDetails.js').default
+    );
+    const initialProps: { onMouseOver?: (datum: Datum) => void } = {};
+    const { result, rerender } = renderHook(
+      ({ onMouseOver }: typeof initialProps) =>
+        useNewChartView(baseProps, [createElement(Line, { onMouseOver }, createElement(ChartInspect))], legendProps),
+      { initialProps }
+    );
+    const view = makeFakeView();
+    result.current(view);
+    expect(view.addSignalListener).toHaveBeenCalledTimes(1);
+    const onMouseOver = jest.fn();
+    rerender({ onMouseOver });
+    const [, listener] = (view.addSignalListener as jest.Mock).mock.calls[0];
+    const point = { rscMarkId: 1, rscSeriesId: 'a' };
+    listener('line0_hoveredItem', point);
+    expect(onMouseOver).toHaveBeenCalledWith(point);
+    expect(view.addSignalListener).toHaveBeenCalledTimes(1);
+  });
+
   test('axis label clicks call onClick details added after the view was created', () => {
     const { result, rerender } = renderOnNewView();
     const view = makeFakeView();
@@ -151,7 +208,9 @@ describe('useNewChartView', () => {
     const view = makeFakeView();
     getOnNewView()(view);
 
-    expect(() => fire(view, 'click', sceneItem('axis-label', 'axis0_labels', { value: 'Jan', index: 0 }))).not.toThrow();
+    expect(() =>
+      fire(view, 'click', sceneItem('axis-label', 'axis0_labels', { value: 'Jan', index: 0 }))
+    ).not.toThrow();
   });
 
   test('does not set a tooltip on the view, since that rebuilds the renderer', () => {

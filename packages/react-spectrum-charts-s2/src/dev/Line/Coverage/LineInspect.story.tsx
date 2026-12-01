@@ -9,12 +9,14 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { ReactElement } from 'react';
+import { ReactElement, useCallback, useState } from 'react';
 
 import { StoryFn } from '@storybook/react';
 
+import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
+
 import { Chart } from '../../../Chart.js';
-import { ChartInspect, Legend, Line } from '../../../components/index.js';
+import { Axis, ChartInspect, Legend, Line } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
 import { workspaceTrendsData } from '../../../storyShared/data/data.js';
 import { formatTimestamp } from '../../../storyShared/storyUtils.js';
@@ -72,6 +74,7 @@ ItemInspect.args = {
 
 const adaptiveInspectData = ['Series A', 'Series B', 'Series C'].flatMap((series, seriesIndex) =>
   [12, 22, 18, 28, 24].map((value, index) => ({
+    id: `${seriesIndex}-${index}`,
     datetime: Date.UTC(2026, 0, index + 1),
     value: value + seriesIndex * 12,
     series,
@@ -102,4 +105,66 @@ AdaptiveInspect.args = {
   ),
 };
 
-export { Inspect, ItemInspect, AdaptiveInspect };
+type AdaptiveInteractionArgs = Readonly<LineProps & Pick<ChartProps, 'renderer' | 'hiddenSeries'>>;
+
+const AdaptiveInteractionStory: StoryFn<AdaptiveInteractionArgs> = ({ renderer, hiddenSeries, ...args }) => {
+  const [history, setHistory] = useState<string[]>([]);
+  const [hover, setHover] = useState('');
+  const [click, setClick] = useState('');
+  const [context, setContext] = useState('');
+  const onMouseOver = useCallback((datum: Datum) => {
+    setHover(`${datum.id}:${datum.rscHoverTarget}`);
+    setHistory((previous) => [...previous.slice(-19), `over:${datum.id}`]);
+  }, []);
+  const onMouseOut = useCallback((datum: Datum) => {
+    setHover('');
+    setHistory((previous) => [...previous.slice(-19), `out:${datum.id}`]);
+  }, []);
+  const onClick = useCallback((datum: Datum) => setClick(`${datum.id}:${datum.rscHoverTarget}`), []);
+  const onContextMenu = useCallback(
+    (_event: MouseEvent, datum: Datum) => setContext(`${datum.id}:${datum.rscHoverTarget}`),
+    []
+  );
+  return (
+    <>
+      <output
+        data-testid="adaptive-status"
+        data-hover={hover}
+        data-click={click}
+        data-context={context}
+        data-history={JSON.stringify(history)}
+      />
+      <Chart
+        data={adaptiveInspectData}
+        idKey="id"
+        minWidth={500}
+        maxWidth={500}
+        height={300}
+        animations={false}
+        renderer={renderer}
+        hiddenSeries={hiddenSeries}
+      >
+        <Axis position="left" range={[0, 100]} />
+        <Line
+          {...args}
+          color="series"
+          interactionMode="adaptive"
+          onMouseOver={onMouseOver}
+          onMouseOut={onMouseOut}
+          onClick={onClick}
+          onContextMenu={onContextMenu}
+        >
+          <ChartInspect>
+            {(datum) => <div data-testid="adaptive-inspect">{`${datum.id}:${datum.rscHoverTarget}`}</div>}
+          </ChartInspect>
+        </Line>
+        <Legend isToggleable />
+      </Chart>
+    </>
+  );
+};
+
+const AdaptiveInteraction = bindWithProps(AdaptiveInteractionStory);
+AdaptiveInteraction.args = { interpolate: 'linear' };
+
+export { Inspect, ItemInspect, AdaptiveInspect, AdaptiveInteraction };
