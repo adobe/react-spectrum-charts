@@ -33,6 +33,8 @@ module.exports = {
     '\\.css$': '<rootDir>/styleMock.js',
     // Jest 30 otherwise loads vega-canvas's Node build, which uses top-level await.
     '^vega-canvas$': '<rootDir>/node_modules/vega-canvas/build/vega-canvas.browser.js',
+    // @upsetjs/venn.js has no CommonJS entry, so point Jest at its UMD build.
+    '^@upsetjs/venn.js$': '<rootDir>/node_modules/@upsetjs/venn.js/build/venn.js',
   },
   setupFiles: ['jest-canvas-mock'],
 };
