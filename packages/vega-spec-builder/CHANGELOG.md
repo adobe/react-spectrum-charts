@@ -1,5 +1,12 @@
 # @spectrum-charts/vega-spec-builder
 
+## 1.53.2
+
+### Patch Changes
+
+- cea1ba5: Replaced the `venn-helper` dependency, which pulled in a vulnerable version of `rollup` (CVE-2026-27606), with `@upsetjs/venn.js`. Venn layouts are unchanged.
+- 7d7121c: Fixed Line and Bar charts with `dualMetricAxis` ignoring each metric axis's `range`, so both axes stayed anchored at zero.
+
 ## 1.53.1
 
 ### Patch Changes
