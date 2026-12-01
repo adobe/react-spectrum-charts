@@ -110,6 +110,7 @@ import {
   getValidMetricFilter,
 } from './lineDataUtils.js';
 import {
+  getAdaptiveLineHoverMarks,
   getHighlightedSeriesOpacityRules,
   getLineGradientMark,
   getLineHighlightOverlayGroup,
@@ -386,6 +387,18 @@ const addLineHoverData = (data: Data[], options: LineSpecOptions): void => {
     if (options.hasFixedMetricAxis) {
       data.push(getInBoundsHoverData(options, `${FILTERED_TABLE}ForInspect`));
     }
+    if (options.interactionMode === 'adaptive') {
+      data.push({
+        name: `${name}_adaptiveBackground`,
+        source: getLineHoverDataSource(options),
+        transform: [
+          ...(options.primarySeries !== undefined
+            ? [{ type: 'filter' as const, expr: `!(${getPrimarySeriesOtherExpr(options.primarySeries, 'datum')})` }]
+            : []),
+          { type: 'formula', as: 'rscHoverTarget', expr: "'dimension'" },
+        ],
+      });
+    }
   }
   if (showHoverLabel) {
     data.push(getHoverLabelData(options));
@@ -466,21 +479,6 @@ export const addSignals = produce<Signal[], [LineSpecOptions]>((signals, options
     getPrimarySeriesExcludeCondition(primarySeries, 'datum.datum')
   );
   addHoverSignals(signals, options);
-  if (options.interactionMode === 'adaptive') {
-    const hover = signals.find((signal) => signal.name === `${name}_hoveredItem`);
-    if (!hover) throw new Error('Adaptive Line hover requires a hovered-item signal.');
-    const primary = options.primarySeries;
-    const primaryIds = typeof primary === 'number' ? `slice(domain('color'), 0, ${primary})` : JSON.stringify(primary);
-    hover.on = [
-      {
-        events: `@${name}_voronoi:pointermove, @${name}_voronoi:mouseover`,
-        update: `rscLineHover(group(), x(), y(), '${name}', data('${getLineHoverDataSource(options)}'), '${
-          options.idKey
-        }', ${primaryIds ?? 'null'})`,
-      },
-      { events: `@${name}_voronoi:mouseout`, update: 'null' },
-    ];
-  }
   addInspectSignals(signals, options);
 });
 
@@ -529,6 +527,9 @@ export const addLineMarks = produce<Mark[], [LineSpecOptions]>((marks, options) 
   addLineHighlightOverlayMarks(marks, options, markOptions, facetData, facetGroupby, labelSpecOpts);
   // hover marks are last so hollow points and interaction marks always render above everything
   marks.push(...getLineHoverMarks(markOptions, getLineHoverDataSource(options), undefined, isInteractive(options)));
+  if (options.interactionMode === 'adaptive' && isInteractive(options)) {
+    marks.push(...getAdaptiveLineHoverMarks(markOptions, facetData, facetGroupby, getLineHoverDataSource(options)));
+  }
   // forecast labels are drawn last so they appear on top of other marks
   addLineForecastLabelMarks(marks, forecasts, options);
 });
