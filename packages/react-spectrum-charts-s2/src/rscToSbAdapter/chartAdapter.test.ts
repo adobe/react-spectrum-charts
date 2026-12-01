@@ -82,7 +82,7 @@ describe('rscPropsToSpecBuilderOptions()', () => {
       const { result } = renderHook(() => useMarkMouseInputDetails(children));
       expect(result.current).toEqual([
         { markName: 'bars', onMouseOver, onMouseOut },
-        { markName: 'lines', onMouseOver, onMouseOut },
+        { markName: 'lines', hoverSignal: 'lines_hoveredItem', onMouseOver, onMouseOut },
         { markName: 'points', onMouseOver, onMouseOut },
       ]);
       const options = rscPropsToSpecBuilderOptions({ ...chartProps, children });
