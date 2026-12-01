@@ -415,7 +415,11 @@ export const getPointsForVoronoi = (
  * @param dataSource name of the point data source the voronoi is based on
  * @returns PathMark
  */
-export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions, dataSource: string): PathMark => {
+export const getVoronoiPath = (
+  markOptions: LineMarkOptions | ScatterSpecOptions,
+  dataSource: string,
+  dimensionOnly = false
+): PathMark => {
   const { chartPopovers, chartInspects, name: markName } = markOptions;
   const chartActionBars = 'chartActionBars' in markOptions ? markOptions.chartActionBars : undefined;
   const hasOnClick = 'hasOnClick' in markOptions && markOptions.hasOnClick;
@@ -439,7 +443,7 @@ export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions
       {
         type: 'voronoi',
         x: `datum.x`,
-        y: `datum.y`,
+        y: dimensionOnly ? { expr: '0' } : 'datum.y',
         // on initial render, width/height could be 0 which causes problems
         size: [{ signal: 'max(width, 1)' }, { signal: 'max(height, 1)' }],
       },
