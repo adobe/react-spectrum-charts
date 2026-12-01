@@ -37,6 +37,7 @@ const Area: FC<AreaProps> = ({
   metricRanges,
   staticPoint,
   staticPointStyle,
+  stackMode = 'standard',
   padding,
 }) => {
   return null;

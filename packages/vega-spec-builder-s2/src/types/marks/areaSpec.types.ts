@@ -15,6 +15,8 @@ import { ChartPopoverOptions } from '../dialogs/chartPopoverSpec.types.js';
 import { PartiallyRequired, ScaleType } from '../specUtil.types.js';
 import { MetricRangeOptions } from './supplemental/metricRangeSpec.types.js';
 
+export type AreaStackMode = 'standard' | 'percent';
+
 export interface AreaOptions {
   markType: 'area';
 
@@ -30,6 +32,8 @@ export interface AreaOptions {
   dimension?: string;
   /** Data field that sets the stack order; higher values stack on top. Defaults to data order. */
   order?: string;
+  /** How stacked series accumulate: `standard` stacks values; `percent` scales each x value's stack to fill 0–1 and hides `metricRanges`. Ignored with `metricStart`/`metricEnd`. Defaults to `standard`. */
+  stackMode?: AreaStackMode;
   /** Fill opacity of the areas, from 0 to 1. Defaults to `0.8`. */
   opacity?: number;
   /** Space before the first and after the last x value: a ratio from 0 to 1 for `point` scales (default `0.5`), pixels for `time` and `linear` (default `0`). */

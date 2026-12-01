@@ -92,6 +92,9 @@ export const addArea = produce<
     }
   ) => {
     const areaName = toCamelCase(name || `area${index}`);
+    // ranges are in data units, so they cannot be placed on a percent stack
+    const metricRanges =
+      options.stackMode === 'percent' && !(metricStart && metricEnd) ? undefined : options.metricRanges;
     // put options back together now that all defaults are set
     const areaOptions: AreaSpecOptions = {
       chartPopovers,
@@ -102,7 +105,7 @@ export const addArea = produce<
       dualMetricAxis,
       index,
       interactiveMarkName: getInteractiveMarkName(
-        { chartPopovers, chartInspects, metricRanges: options.metricRanges, highlightedItem: options.highlightedItem },
+        { chartPopovers, chartInspects, metricRanges, highlightedItem: options.highlightedItem },
         areaName
       ),
       metric,
@@ -112,6 +115,7 @@ export const addArea = produce<
       metricStart,
       metricEnd,
       ...options,
+      metricRanges,
     };
 
     // if either start or end is defined but not both, error to the console and default back to metric
@@ -137,7 +141,8 @@ export const addArea = produce<
 );
 
 export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) => {
-  const { color, dimension, dualMetricAxis, metric, metricEnd, metricStart, name, order, scaleType } = areaOptions;
+  const { color, dimension, dualMetricAxis, metric, metricEnd, metricStart, name, order, scaleType, stackMode } =
+    areaOptions;
   if (scaleType === 'time') {
     const tableData = getTableData(data);
     tableData.transform = addTimeTransform(tableData.transform ?? [], dimension);
@@ -163,7 +168,16 @@ export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) =>
         field: metric,
         sort: getTransformSort(order),
         as: [`${metric}0`, `${metric}1`],
+        ...(stackMode === 'percent' ? { offset: 'normalize' as const } : {}),
       },
+      // a normalized stack whose values sum to zero divides by zero, so draw it flat at the baseline
+      ...(stackMode === 'percent'
+        ? [`${metric}0`, `${metric}1`].map((field) => ({
+            type: 'formula' as const,
+            expr: `isFinite(datum[${JSON.stringify(field)}]) ? datum[${JSON.stringify(field)}] : 0`,
+            as: field,
+          }))
+        : []),
     ];
   }
 

@@ -283,6 +283,30 @@ export const AreaOrderPlayground = () => (
   />
 );
 
+const stackModeControls: PlaygroundControl[] = [
+  { name: 'stackMode', type: 'select', options: ['standard', 'percent'], defaultValue: 'percent' },
+];
+
+/**
+ * Playground for standard and 100% stacking.
+ * @returns playground element
+ */
+export const AreaStackModePlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={stackModeControls}
+    component="Area"
+    render={({ stackMode = 'percent' }) => (
+      <Chart data={channelSessionsData}>
+        <Axis position="left" grid numberFormat={stackMode === 'percent' ? '.0%' : undefined} />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        <Area metric="sessions" color="channel" stackMode={stackMode as 'standard' | 'percent'} />
+        <Legend />
+      </Chart>
+    )}
+  />
+);
+
 const floatingContent = withSource(
   (datum: Record<string, unknown>) => (
     <div>

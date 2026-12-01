@@ -216,7 +216,15 @@ const baseAreaVariations: Variation[] = [
     description: 'Single series with every Area default: datetime × value, colored by series, 0.8 opacity.',
     dataset: 'single',
     usesDashboardDataset: false,
-    coverage: ['color=series', 'dimension=datetime', 'metric=value', 'opacity=0.8', 'scaleType=time', 'name=area0'],
+    coverage: [
+      'color=series',
+      'dimension=datetime',
+      'metric=value',
+      'opacity=0.8',
+      'scaleType=time',
+      'name=area0',
+      'stackMode=standard',
+    ],
     render: () => <AreaVariationChart data={singleAreaData} />,
   },
   {
@@ -325,6 +333,16 @@ const baseAreaVariations: Variation[] = [
     dataset: 'standard',
     coverage: ['order=order'],
     render: () => <AreaVariationChart areaProps={{ order: 'order' }} />,
+  },
+  {
+    id: 'stack-percent',
+    title: '100% stacked',
+    description: 'Each x value stacks to 100%, showing each series as a share of the total.',
+    dataset: 'standard',
+    coverage: ['stackMode=percent', 'Axis.numberFormat=.0%'],
+    render: () => (
+      <AreaVariationChart areaProps={{ stackMode: 'percent' }} axes={() => timeAxes({ numberFormat: '.0%' })} />
+    ),
   },
   {
     id: 'opacity-low',
@@ -1040,6 +1058,7 @@ const areaCoverage: PropCoverage<AreaProps> = {
   order: ['stack-order'],
   padding: ['padding-time', 'padding-point'],
   scaleType: ['defaults', 'scale-linear', 'scale-point', 'padding-point'],
+  stackMode: ['defaults', 'stack-percent'],
   staticPoint: ['anomalies'],
   staticPointStyle: ['anomalies'],
 };

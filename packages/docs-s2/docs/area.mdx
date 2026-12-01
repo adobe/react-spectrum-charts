@@ -23,6 +23,7 @@ import {
   AreaPaddingPlayground,
   AreaPlayground,
   AreaScaleTypePlayground,
+  AreaStackModePlayground,
   AreaStatesPlayground,
 } from '@site/src/playgrounds/area';
 
@@ -97,6 +98,15 @@ To stack in a different order, set `order` to a numeric field. Series with highe
 top. In `channelSessionsData`, `stackOrder` puts Organic search on top and Email on the baseline.
 
 <AreaOrderPlayground />
+
+### stackMode
+
+Set `stackMode="percent"` to stack each dimension value to 100%, so each series shows its
+share of the total. The y axis runs from 0 to 1; set `numberFormat=".0%"` on the `Axis` to
+label it as percentages. Hiding a series in the legend recalculates the shares. Percent stacks
+don't show `metricRanges`, and `stackMode` has no effect with `metricStart` and `metricEnd`.
+
+<AreaStackModePlayground />
 
 ### opacity
 

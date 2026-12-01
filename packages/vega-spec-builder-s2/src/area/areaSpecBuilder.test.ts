@@ -839,6 +839,66 @@ describe('areaSpecBuilder', () => {
     );
   });
 
+  describe('percent stack runtime', () => {
+    beforeAll(() => {
+      Object.entries(getExpressionFunctions()).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', () => 480);
+    });
+
+    test('stacks each dimension value to 1, keeps all-zero stacks finite and restacks hidden series', async () => {
+      const rows = [
+        { x: 1, series: 'A', value: 100, expected: 90, lower: 80, upper: 110 },
+        { x: 1, series: 'B', value: 300, expected: 280, lower: 250, upper: 320 },
+        { x: 2, series: 'A', value: 0, expected: 0, lower: 0, upper: 0 },
+        { x: 2, series: 'B', value: 0, expected: 0, lower: 0, upper: 0 },
+      ];
+      const spec = buildSpec({
+        marks: [
+          {
+            markType: 'area',
+            dimension: 'x',
+            scaleType: 'linear',
+            stackMode: 'percent',
+            metricRanges: [{ metric: 'expected', metricStart: 'lower', metricEnd: 'upper', scaleAxisToFit: true }],
+          },
+        ],
+        axes: [{ position: 'left' }],
+        legends: [{ position: 'top', isToggleable: true }],
+      });
+      const view = new View(parse(spec), { renderer: 'none' }).insert(TABLE, rows);
+      try {
+        await view.runAsync();
+        const stack = () =>
+          view.data(FILTERED_TABLE).map(({ x, series, value0, value1 }) => ({ x, series, value0, value1 }));
+        expect(stack()).toEqual([
+          { x: 1, series: 'A', value0: 0, value1: 0.25 },
+          { x: 1, series: 'B', value0: 0.25, value1: 1 },
+          { x: 2, series: 'A', value0: 0, value1: 0 },
+          { x: 2, series: 'B', value0: 0, value1: 0 },
+        ]);
+        expect(view.scale('yLinear').domain()).toEqual([0, 1]);
+        expect(spec.marks?.some((mark) => mark.name?.includes('MetricRange'))).toBe(false);
+        await view.signal('hiddenSeries', ['A']).runAsync();
+        expect(stack()).toEqual([
+          { x: 1, series: 'B', value0: 0, value1: 1 },
+          { x: 2, series: 'B', value0: 0, value1: 0 },
+        ]);
+      } finally {
+        view.finalize();
+      }
+    });
+
+    test('ignores stackMode on floating areas', () => {
+      const data = addData(initializeSpec().data ?? [], {
+        ...defaultAreaOptions,
+        metricStart: 'low',
+        metricEnd: 'high',
+        stackMode: 'percent',
+      });
+      expect(JSON.stringify(data)).not.toContain('normalize');
+    });
+  });
+
   describe('getHoverPointMetric()', () => {
     test('should use the stacked top edge for a stacked area', () => {
       expect(getHoverPointMetric(defaultAreaOptions)).toBe(`${DEFAULT_METRIC}1`);
