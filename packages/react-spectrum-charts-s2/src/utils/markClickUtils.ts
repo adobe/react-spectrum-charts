@@ -11,7 +11,8 @@
  */
 import { RefObject } from 'react';
 
-import { Bounds, Item, Scene, SceneGroup, SceneItem, ScenegraphEvent, View } from 'vega';
+import * as vega from 'vega';
+import { Item, Scene, SceneGroup, SceneItem, ScenegraphEvent, View } from 'vega';
 
 import {
   COMPONENT_NAME,
@@ -21,7 +22,7 @@ import {
   MARK_ID,
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
-import { Datum, MarkBounds } from '@spectrum-charts/vega-spec-builder-s2';
+import { Datum, MarkBounds, getLineHoverPoint } from '@spectrum-charts/vega-spec-builder-s2';
 
 import type { AxisLabelOnClickDetail } from '../hooks/useAxisLabelOnClickDetails.js';
 import type { MarkMouseInputDetail } from '../hooks/useMarkMouseInputDetails.js';
@@ -158,7 +159,10 @@ export const getOnChartMarkContextMenuCallback = (
 
     const itemName = getItemName(item);
     const detail = markClickDetails.find((d) => d.markName === itemName);
-    if (detail?.onContextMenu && contextMenuModeAllowsMark(detail.contextMenuMode, fullMarkName)) {
+    if (
+      detail?.onContextMenu &&
+      contextMenuModeAllowsMark(detail.contextMenuMode, fullMarkName, item.datum.rscHoverTarget)
+    ) {
       const nativeEvent =
         (event as unknown as { sourceEvent?: MouseEvent }).sourceEvent ?? (event as unknown as MouseEvent);
       let datum = item.datum;
@@ -219,31 +223,19 @@ const toComparableValue = (val: unknown): string | number => {
   return val as string;
 };
 
-const contextMenuModeAllowsMark = (contextMenuMode: ContextMenuMode | undefined, fullMarkName: string): boolean => {
+const contextMenuModeAllowsMark = (
+  contextMenuMode: ContextMenuMode | undefined,
+  fullMarkName: string,
+  hoverTarget?: unknown
+): boolean => {
   if (!contextMenuMode || contextMenuMode === 'interaction') return true;
+  if (hoverTarget === 'item' || hoverTarget === 'dimension') return contextMenuMode === hoverTarget;
   if (contextMenuMode === 'dimension') return fullMarkName.endsWith('_xAxisVoronoi');
   if (contextMenuMode === 'item') return /_hover\d/.test(fullMarkName);
   return true;
 };
 
 const getGroupOrAreaMarkItemFromItem = (item: NonNullable<ActionItem>): NonNullable<ActionItem> => {
-  const adaptive: unknown = Reflect.get(item, 'adaptiveHover');
-  if (adaptive && typeof adaptive === 'object') {
-    const anchor = isItemSceneItem(item.datum) ? item.datum : item;
-    const point: unknown = Reflect.get(adaptive, 'rscHoverPoint');
-    if (point !== undefined) {
-      if (!point || typeof point !== 'object')
-        throw new TypeError('Adaptive Line hover requires a valid anchor point.');
-      const x: unknown = Reflect.get(point, 'x');
-      const y: unknown = Reflect.get(point, 'y');
-      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
-        throw new TypeError('Adaptive Line hover requires finite anchor coordinates.');
-      }
-      const selected = { ...anchor, datum: adaptive, bounds: new Bounds().set(x, y, x, y) };
-      return selected;
-    }
-    return { ...anchor, datum: adaptive };
-  }
   // if they clicked on a mark group then we want to go down an additional level
   if (isGroupMarkItem(item)) {
     item = item.datum;
@@ -302,24 +294,35 @@ export const handleLegendItemMouseInput = (
   }
 };
 
-const handleAdaptiveMouseInput = (
-  event: ScenegraphEvent,
-  item: NonNullable<ActionItem>,
-  markMouseInputDetails: MarkMouseInputDetail[] | undefined,
-  adaptiveDatum: Datum | undefined
-): Datum | undefined => {
-  const detail = markMouseInputDetails?.find((entry) => entry.markName === getItemName(item));
-  if (event.type === 'mouseout') {
-    if (adaptiveDatum) detail?.onMouseOut?.(adaptiveDatum);
-    return undefined;
+/** Uses the native curve's eligible point for tooltips and actions. */
+export const resolveLineHoverItem = (view: View, event: ScenegraphEvent | MouseEvent, item: ActionItem): ActionItem => {
+  if (!isItemSceneItem(item)) return item;
+  const role: unknown = item.mark.role;
+  if (role !== 'rsc-line-hover-curve') return item;
+  const element = view.container()?.querySelector('canvas, svg');
+  if (!element) throw new Error('Line hover requires an initialized Vega renderer.');
+  // Vega's public pointer-coordinate helper is omitted from vega-typings.
+  const point: unknown = Reflect.get(vega, 'point');
+  if (typeof point !== 'function') throw new Error('Line hover requires the Vega pointer-coordinate helper.');
+  const position: unknown = point(event, element);
+  if (!Array.isArray(position) || typeof position[0] !== 'number' || !Number.isFinite(position[0])) {
+    throw new TypeError('Vega returned invalid pointer coordinates.');
   }
-  const selected: unknown = Reflect.get(item, 'adaptiveHover');
-  if (!selected || typeof selected !== 'object') return adaptiveDatum;
-  const next: Datum = getGroupOrAreaMarkItemFromItem(item).datum;
-  if (next[MARK_ID] === adaptiveDatum?.[MARK_ID]) return adaptiveDatum;
-  if (adaptiveDatum) detail?.onMouseOut?.(adaptiveDatum);
-  detail?.onMouseOver?.(next);
-  return next;
+  const x = position[0] - view.origin()[0] - getGroupOffset(item).x;
+  const selected = getLineHoverPoint(item.mark.group, x);
+  return isItemSceneItem(selected) ? selected : null;
+};
+
+/** Bridges Vega's selected-point signal to the mark's public callbacks. */
+export const getOnMarkHoverSignalCallback = (getDetail: () => MarkMouseInputDetail | undefined) => {
+  let previous: Datum | null = null;
+  return (_name: string, next: Datum | null) => {
+    if (previous?.[MARK_ID] === next?.[MARK_ID]) return;
+    const detail = getDetail();
+    if (previous) detail?.onMouseOut?.(previous);
+    previous = next;
+    if (next) detail?.onMouseOver?.(next);
+  };
 };
 
 /** Generates the callback for mouse events (both legend and mark hover). */
@@ -328,18 +331,16 @@ export const getOnMouseInputCallback = (
   markMouseInputDetails?: MarkMouseInputDetail[],
   onLegendMouseOut = onLegendMouseInput
 ): ViewEventCallback => {
-  let adaptiveDatum: Datum | undefined;
   return (event, item) => {
     if (!item) return;
-    if (Reflect.has(item, 'adaptiveHover')) {
-      adaptiveDatum = handleAdaptiveMouseInput(event, item, markMouseInputDetails, adaptiveDatum);
-      return;
-    }
-    if (event.type === 'mousemove') return;
     if (isLegendItem(item)) {
       handleLegendItemMouseInput(item, event.type === 'mouseout' ? onLegendMouseOut : onLegendMouseInput);
     } else if (markMouseInputDetails?.length) {
-      handleMarkMouseInput(event, item, markMouseInputDetails);
+      handleMarkMouseInput(
+        event,
+        item,
+        markMouseInputDetails.filter((detail) => !detail.hoverSignal)
+      );
     }
   };
 };
