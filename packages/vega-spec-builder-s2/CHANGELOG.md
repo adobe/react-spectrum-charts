@@ -1,5 +1,12 @@
 # @spectrum-charts/vega-spec-builder-s2
 
+## 0.11.2
+
+### Patch Changes
+
+- 2b5be31: Replaced the `venn-helper` dependency, which pulled in a vulnerable version of `rollup` (CVE-2026-27606), with `@upsetjs/venn.js`. Venn layouts are unchanged.
+  - @spectrum-charts/core-s2@0.11.2
+
 ## 0.11.1
 
 ### Patch Changes
