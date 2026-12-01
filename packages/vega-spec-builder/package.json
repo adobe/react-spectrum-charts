@@ -1,6 +1,6 @@
 {
   "name": "@spectrum-charts/vega-spec-builder",
-  "version": "1.53.1",
+  "version": "1.53.2",
   "description": "Vega spec builder for spectrum charts",
   "browser": "dist/index.js",
   "main": "dist/index.js",
