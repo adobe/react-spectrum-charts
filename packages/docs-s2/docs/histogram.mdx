@@ -67,11 +67,15 @@ no `responseTime`:
 ```
 
 Add `Axis` siblings to label the scales. The x scale spans the bins, and the y scale starts at 0.
+Field names may contain spaces or hyphens, such as `metric="response time"`. Dot paths such as
+`metric="request.duration"` read nested fields; escape a literal dot with a backslash.
 
 ### Empty and loading
 
 When `data` is an empty array, `Chart` shows `emptyStateText` instead. Set `loading` on `Chart` to
 show a spinner while data loads.
+If the array is nonempty but every observation is invalid or excluded, no bars or density curves
+are drawn. Automatic continuous axes use `[0, 1]`; an explicit axis `range` still takes precedence.
 
 <HistogramStatesPlayground />
 
@@ -87,7 +91,8 @@ height, so gaps in the distribution stay visible.
   may get fewer bins than you ask for.
 - `binSize` sets an exact bin width and overrides `binCount`.
 - `extent` sets the `[min, max]` range to bin over, for example to leave out a long tail. Rows
-  outside it are ignored, and the first bin starts exactly at `min` instead of a rounded value.
+  outside it are ignored, including when `max` falls inside a bin. Both endpoints are included,
+  and the first bin starts exactly at `min` instead of a rounded value.
 
 <HistogramBinsPlayground />
 
@@ -146,6 +151,8 @@ bin's end. With `percent` or `density`, cumulative bars show the cumulative shar
 By default each bar counts the rows in its bin. Set `weight` to a numeric field to add up that
 field per bin instead, for example the total payload transferred by requests of each response
 time. Rows where the weight isn't a finite number are left out, like rows without a `metric` value.
+Weights must be nonnegative: negative-weight rows are also left out of bins and totals.
+Zero-weight rows still contribute to `count`, but not to the total weight.
 
 - Bin rows get a `sum` field with the bin's total; `count` is still the number of rows.
 - `percent`, `density`, and `cumulative` are worked out from the sums, so `percent` is the bin's
@@ -179,6 +186,8 @@ the steps that the choice of bins adds.
 
 - With one series, or with stacked series, there's a single neutral line for the whole histogram.
 - With overlaid or dodged series, each series gets its own line in the series color.
+- The curve uses only the observations retained by `extent` or `binEdges`, just like the bars.
+- Per-series curves follow legend and controlled series highlighting, and fade in during draw-in.
 
 <HistogramDensityCurvePlayground />
 
@@ -231,6 +240,11 @@ cuts bars off at the edge instead of drawing them over the axis.
 <HistogramAxisPlayground />
 
 See [Axis](./axis.mdx) for more options.
+
+### Sharing axes
+
+Multiple `Histogram` marks contribute their bin ranges and bar heights to the shared axes.
+Use comparable metric units and bar-height modes when layering them; otherwise use separate charts.
 
 ## Legend
 

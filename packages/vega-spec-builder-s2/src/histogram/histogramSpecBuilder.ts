@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { produce } from 'immer';
-import { Data, Legend, LinearScale, Scale, ScaleMultiDataRef, ScaleMultiFieldsRef, Signal } from 'vega';
+import { Data, Legend, LinearScale, Scale, Signal } from 'vega';
 
 import {
   AnimationType,
@@ -163,40 +163,23 @@ export const setScales = produce<Scale[], [HistogramSpecOptions]>((scales, optio
   const horizontal = isHistogramHorizontal(options);
 
   const binIndex = getScaleIndexByType(scales, 'linear', horizontal ? 'y' : 'x', undefined, binsData);
-  const binScale = addDomainFields(scales[binIndex], [HISTOGRAM_BIN_START, HISTOGRAM_BIN_END]);
+  const binScale = addDomainFields(scales[binIndex], [HISTOGRAM_BIN_START, HISTOGRAM_BIN_END], binsData);
   scales[binIndex] = { ...binScale, nice: false, zero: false } as Scale;
 
   const valueIndex = getScaleIndexByType(scales, 'linear', horizontal ? 'x' : 'y', undefined, binsData);
   if (isHistogram2D(options)) {
-    const yScale = addDomainFields(scales[valueIndex], [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END]);
+    const yScale = addDomainFields(scales[valueIndex], [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END], binsData);
     scales[valueIndex] = { ...yScale, nice: false, zero: false } as Scale;
     scales.push(getHistogramCellColorScale(options, binsData, cellColors, colorScheme));
     return;
   }
-  scales[valueIndex] = {
-    ...scales[valueIndex],
-    domain: getHistogramValueDomain(options),
-    nice: true,
-    zero: true,
-  } as Scale;
+  let valueScale = addDomainFields(scales[valueIndex], [HISTOGRAM_Y1], binsData);
+  if (hasHistogramDensityCurve(options)) {
+    valueScale = addDomainFields(valueScale, [HISTOGRAM_CURVE_Y], getHistogramDensityCurveDataName(name));
+  }
+  scales[valueIndex] = { ...valueScale, nice: true, zero: true } as Scale;
   addFieldToFacetScaleDomain(scales, COLOR_SCALE, color);
 });
-
-/**
- * Gets the bar-height scale's domain, including the density curve when there is one.
- * @param options - histogram spec options
- * @returns scale domain
- */
-export const getHistogramValueDomain = (options: HistogramSpecOptions): ScaleMultiDataRef | ScaleMultiFieldsRef => {
-  const binsData = getHistogramBinsDataName(options.name);
-  if (!hasHistogramDensityCurve(options)) return { data: binsData, fields: [HISTOGRAM_Y1] };
-  return {
-    fields: [
-      { data: binsData, field: HISTOGRAM_Y1 },
-      { data: getHistogramDensityCurveDataName(options.name), field: HISTOGRAM_CURVE_Y },
-    ],
-  };
-};
 
 /**
  * Gets the color legend for 2D histogram cells.

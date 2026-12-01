@@ -225,7 +225,7 @@ export const HistogramPlayground = () => (
 );
 
 const statesControls: PlaygroundControl[] = [
-  { name: 'state', type: 'select', options: ['empty', 'loading'], defaultValue: 'empty' },
+  { name: 'state', type: 'select', options: ['empty', 'invalid', 'loading'], defaultValue: 'empty' },
   {
     name: 'emptyStateText',
     type: 'text',
@@ -243,17 +243,23 @@ export const HistogramStatesPlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={statesControls}
     component="Chart"
-    render={({ state = 'empty', emptyStateText }) => (
-      <Chart
-        data={state === 'empty' ? emptyData : histogramResponseData}
-        loading={state === 'loading' ? true : undefined}
-        emptyStateText={state === 'empty' ? String(emptyStateText ?? 'No requests in this period') : undefined}
-      >
-        <Axis position="left" grid />
-        <Axis position="bottom" baseline title="Response time (ms)" />
-        <Histogram metric="responseTime" />
-      </Chart>
-    )}
+    render={({ state = 'empty', emptyStateText }) => {
+      const data =
+        state === 'invalid'
+          ? histogramResponseData.map((row) => ({ ...row, responseTime: null }))
+          : histogramResponseData;
+      return (
+        <Chart
+          data={state === 'empty' ? emptyData : data}
+          loading={state === 'loading' ? true : undefined}
+          emptyStateText={state === 'empty' ? String(emptyStateText ?? 'No requests in this period') : undefined}
+        >
+          <Axis position="left" grid />
+          <Axis position="bottom" baseline title="Response time (ms)" />
+          <Histogram metric="responseTime" />
+        </Chart>
+      );
+    }}
   />
 );
 
@@ -525,6 +531,8 @@ const densityCurveControls: PlaygroundControl[] = [
   },
   { name: 'yValue', type: 'select', options: ['count', 'percent', 'density'], defaultValue: 'count' },
   { name: 'cumulative', type: 'boolean', defaultValue: false },
+  { name: 'extent', type: 'select', options: ['auto', '0, 600'], defaultValue: 'auto' },
+  { name: 'highlight', group: 'Legend', doc: 'Legend.highlight', type: 'boolean', defaultValue: true },
 ];
 
 /**
@@ -536,7 +544,15 @@ export const HistogramDensityCurvePlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={densityCurveControls}
     component="Histogram"
-    render={({ densityCurve = true, color = 'endpoint', layout = 'overlaid', yValue, cumulative }) => {
+    render={({
+      densityCurve = true,
+      color = 'endpoint',
+      layout = 'overlaid',
+      yValue,
+      cumulative,
+      extent,
+      highlight,
+    }) => {
       const isSeries = color === 'endpoint';
       return (
         <Chart data={histogramResponseData}>
@@ -550,8 +566,9 @@ export const HistogramDensityCurvePlayground = () => (
             yValue={yValue as YValue | undefined}
             cumulative={cumulative as boolean | undefined}
             densityCurve={(densityCurve as boolean) || undefined}
+            extent={toRange(extent)}
           />
-          {isSeries && <Legend />}
+          {isSeries && <Legend highlight={highlight !== false} />}
         </Chart>
       );
     }}
@@ -656,11 +673,23 @@ export const Histogram2DCellsPlayground = () => (
 );
 
 const axisControls: PlaygroundControl[] = [
-  { group: 'Histogram', name: 'yValue', type: 'select', options: ['count', 'percent', 'density'], defaultValue: 'count' },
+  {
+    group: 'Histogram',
+    name: 'yValue',
+    type: 'select',
+    options: ['count', 'percent', 'density'],
+    defaultValue: 'count',
+  },
   { group: 'Histogram', name: 'cumulative', type: 'boolean', defaultValue: false },
   { group: 'Histogram', name: 'weight', type: 'select', options: ['none', 'payloadSize'], defaultValue: 'none' },
   { group: 'Axis', name: 'title', type: 'text', defaultValue: '' },
-  { group: 'Axis', name: 'labelFormat', type: 'select', options: ['auto', 'linear', 'percentage'], defaultValue: 'auto' },
+  {
+    group: 'Axis',
+    name: 'labelFormat',
+    type: 'select',
+    options: ['auto', 'linear', 'percentage'],
+    defaultValue: 'auto',
+  },
   {
     group: 'Axis',
     name: 'range',

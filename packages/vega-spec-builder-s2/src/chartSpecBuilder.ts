@@ -9,6 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import deepmerge from 'deepmerge';
 import { produce } from 'immer';
 import { Axis, Data, Legend, LinearScale, OrdinalScale, PointScale, Scale, Signal } from 'vega';
 
@@ -64,7 +65,7 @@ import { addHistogram } from './histogram/histogramSpecBuilder.js';
 import { getLegendHighlightSignals, setHoverOpacityForMarks, setHoverStrokeWidthForMarks } from './legend/legendHighlightUtils.js';
 import { addLegend } from './legend/legendSpecBuilder.js';
 import { addLine, getLineDomainData } from './line/lineSpecBuilder.js';
-import { getOrdinalScale } from './scale/scaleSpecBuilder.js';
+import { addEmptyDomainFallbacks, getOrdinalScale } from './scale/scaleSpecBuilder.js';
 import { addScatter } from './scatter/scatterSpecBuilder.js';
 import { getGenericValueSignal } from './signal/signalSpecBuilder.js';
 import {
@@ -242,7 +243,7 @@ export function buildSpec({
   spec = addDonutLegendLayout(spec, donut, legends);
 
   // copy the spec so we don't mutate the original
-  spec = JSON.parse(JSON.stringify(spec));
+  spec = safeClone(spec);
   spec.data = addData(spec.data ?? [], { facets: getFacetsFromScales(spec.scales), idKey });
 
   // sibling axes paint in array order, so move the diverging axis last or a later grid axis paints over its labels
@@ -270,6 +271,9 @@ export function buildSpec({
 
   // clear out all scales that don't have any fields on the domain
   spec = removeUnusedScales(spec);
+  if (marks.some(({ markType }) => markType === 'histogram')) {
+    spec = { ...spec, scales: addEmptyDomainFallbacks(spec.scales ?? []) };
+  }
 
   return safeClone(spec);
 }
@@ -557,9 +561,9 @@ export const isSymbolShapeArray = (symbolShapes: SymbolShapes): symbolShapes is 
 /** Whether a legend is a scatter size legend. */
 const isSizeLegend = (legend: Legend): boolean => legend.size === SYMBOL_SIZE_SCALE;
 
-const safeClone = <T>(obj: T): T => {
+const safeClone = (obj: ScSpec): ScSpec => {
   if (typeof structuredClone === 'function') {
     return structuredClone(obj);
   }
-  return JSON.parse(JSON.stringify(obj));
+  return deepmerge<ScSpec>({}, obj);
 };

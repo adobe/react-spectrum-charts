@@ -89,6 +89,21 @@ describe('getScaleField()', () => {
     expect(result).toBeUndefined();
   });
 
+  test('returns the field of a multi-dataset domain for axis integration', () => {
+    expect(
+      getScaleField({
+        name: 'yLinear',
+        type: 'linear',
+        domain: {
+          fields: [
+            { data: 'histogram0_bins', field: 'rscHistogramY1' },
+            { data: 'histogram0_curveData', field: 'rscHistogramCurveY' },
+          ],
+        },
+      })
+    ).toBe('rscHistogramY1');
+  });
+
   test('should return undefined when scale has no domain', () => {
     const scale: Scale = {
       name: 'testScale',

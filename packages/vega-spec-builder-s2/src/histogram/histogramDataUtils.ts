@@ -31,7 +31,7 @@ import {
   HISTOGRAM_Y_BIN_START,
 } from '@spectrum-charts/core-s2/constants';
 
-import { getSeriesIdTransform } from '../data/dataUtils.js';
+import { getDatumFieldExpr, getSeriesIdTransform } from '../data/dataUtils.js';
 import { HistogramSpecOptions } from '../types/index.js';
 
 /** Binning settings for one axis of a histogram. */
@@ -205,15 +205,14 @@ export const getUniformBinTransforms = (binning: HistogramAxisBinning, valuesDat
     {
       type: 'bin',
       field,
-      extent: extent ?? { signal: extentSignal },
+      extent: extent ?? { signal: `isFinite(${extentSignal}[0]) ? ${extentSignal} : [0, 1]` },
       maxbins: binCount ?? { signal: getDefaultBinCountExpr(valuesData) },
       ...(binSize ? { step: binSize } : {}),
-      // a custom extent sets exact bin edges, so it isn't rounded out to nice values
+      // keep the first edge at the requested minimum
       nice: !extent,
       as,
       signal: paramsSignal,
     },
-    // values outside a custom extent land in infinite bins
     { type: 'filter', expr: `isFinite(datum.${as[0]})` }
   );
   return transforms;
@@ -227,10 +226,14 @@ export const getUniformBinTransforms = (binning: HistogramAxisBinning, valuesDat
  */
 export const getCustomBinIndexExpr = (value: string, edges: number[]): string => {
   const last = edges.length - 1;
-  let expr = String(last - 1);
-  for (let i = last - 2; i >= 0; i--) {
-    expr = `${value} < ${edges[i + 1]} ? ${i} : ${expr}`;
-  }
+  const search = (low: number, high: number): string => {
+    if (low === high) return String(low);
+    const middle = Math.ceil((low + high) / 2);
+    const left = search(low, middle - 1);
+    const right = search(middle, high);
+    return `${value} < ${edges[middle]} ? (${left}) : (${right})`;
+  };
+  const expr = search(0, last - 1);
   return `${value} < ${edges[0]} || ${value} > ${edges[last]} ? -1 : ${expr}`;
 };
 
@@ -244,7 +247,7 @@ export const getCustomBinTransforms = ({ as, field }: HistogramAxisBinning, edge
   const indexField = `${as[0]}Index`;
   const edgesArray = JSON.stringify(edges);
   return [
-    { type: 'formula', as: indexField, expr: getCustomBinIndexExpr(`datum.${field}`, edges) },
+    { type: 'formula', as: indexField, expr: getCustomBinIndexExpr(getDatumFieldExpr(field), edges) },
     { type: 'filter', expr: `datum.${indexField} >= 0` },
     { type: 'formula', as: as[0], expr: `${edgesArray}[datum.${indexField}]` },
     { type: 'formula', as: as[1], expr: `${edgesArray}[datum.${indexField} + 1]` },
@@ -310,7 +313,7 @@ export const getAnchoredBinIndexTransforms = (binning: HistogramAxisBinning): Tr
     {
       type: 'formula',
       as: getAnchoredBinIndexField(binning),
-      expr: `clamp(floor((datum.${field} - ${anchor}) / ${p}.step), ${first}, ${last})`,
+      expr: `clamp(floor((${getDatumFieldExpr(field)} - ${anchor}) / ${p}.step), ${first}, ${last})`,
     },
   ];
 };
@@ -376,11 +379,22 @@ export const getBinEndExpr = ({ as, binEdges, paramsSignal: p }: HistogramAxisBi
  */
 export const getHistogramValuesData = (options: HistogramSpecOptions): SourceData => {
   const fields = [options.metric, options.yMetric, options.weight].filter(Boolean) as string[];
-  const expr = fields.map((field) => `isNumber(datum.${field}) && isFinite(datum.${field})`).join(' && ');
+  const tests = fields.map(getDatumFieldExpr).map((field) => `isNumber(${field}) && isFinite(${field})`);
+  if (options.weight) tests.push(`${getDatumFieldExpr(options.weight)} >= 0`);
+  const binning = getHistogramXBinning(options);
+  const bounds = binning.binEdges ? [binning.binEdges[0], binning.binEdges.at(-1)] : binning.extent;
+  if (bounds) {
+    const field = getDatumFieldExpr(options.metric);
+    tests.push(`${field} >= ${bounds[0]} && ${field} <= ${bounds[1]}`);
+  }
+  if (options.yMetric && options.yExtent) {
+    const field = getDatumFieldExpr(options.yMetric);
+    tests.push(`${field} >= ${options.yExtent[0]} && ${field} <= ${options.yExtent[1]}`);
+  }
   return {
     name: getHistogramValuesDataName(options.name),
     source: FILTERED_TABLE,
-    transform: [{ type: 'filter', expr }],
+    transform: [{ type: 'filter', expr: tests.join(' && ') }],
   };
 };
 
@@ -447,7 +461,11 @@ export const getHistogramStackTransforms = (options: HistogramSpecOptions): Tran
     const orderField = `${options.name}_seriesOrder`;
     return [
       // stack series in the color scale's order so segments match the legend
-      { type: 'formula', as: orderField, expr: `indexof(domain('${COLOR_SCALE}'), datum.${seriesFields[0]})` },
+      {
+        type: 'formula',
+        as: orderField,
+        expr: `indexof(domain('${COLOR_SCALE}'), ${getDatumFieldExpr(seriesFields[0])})`,
+      },
       {
         type: 'stack',
         groupby: [HISTOGRAM_BIN_START],
@@ -489,7 +507,7 @@ export const getHistogramIdTransforms = (options: HistogramSpecOptions): Transfo
     ...(isHistogram2D(options) ? [HISTOGRAM_Y_BIN_START] : []),
     ...getHistogramSeriesFields(options),
   ];
-  const expr = [`'${name}'`, ...keyFields.map((field) => `datum.${field}`)].join(` + '|' + `);
+  const expr = [`'${name}'`, ...keyFields.map(getDatumFieldExpr)].join(` + '|' + `);
   return [{ type: 'formula', as: idKey, expr }, ...getSeriesIdTransform(getHistogramSeriesFields(options))];
 };
 
@@ -603,13 +621,16 @@ export const getHistogramSeriesDataName = (name: string): string => `${name}_ser
 export const getHistogramSeriesData = (options: HistogramSpecOptions): SourceData => {
   const [series] = getHistogramSeriesFields(options);
   const orderField = `${options.name}_seriesOrder`;
+  const [indexField] = getHistogramDodgeFields(options.name);
   return {
     name: getHistogramSeriesDataName(options.name),
     source: getHistogramValuesDataName(options.name),
     transform: [
       { type: 'aggregate', groupby: [series] },
-      { type: 'formula', as: orderField, expr: `indexof(domain('${COLOR_SCALE}'), datum.${series})` },
+      { type: 'formula', as: orderField, expr: `indexof(domain('${COLOR_SCALE}'), ${getDatumFieldExpr(series)})` },
       { type: 'collect', sort: { field: orderField } },
+      { type: 'window', sort: { field: orderField }, ops: ['row_number'], as: [indexField] },
+      { type: 'formula', as: indexField, expr: `datum.${indexField} - 1` },
     ],
   };
 };
@@ -632,7 +653,7 @@ export const getHistogramDodgeTransforms = (options: HistogramSpecOptions): Tran
   const seriesData = getHistogramSeriesDataName(options.name);
   const [indexField, countField] = getHistogramDodgeFields(options.name);
   return [
-    { type: 'formula', as: indexField, expr: `indexof(pluck(data('${seriesData}'), '${series}'), datum.${series})` },
+    { type: 'lookup', from: seriesData, key: series, fields: [series], values: [indexField], as: [indexField] },
     { type: 'formula', as: countField, expr: `max(length(data('${seriesData}')), 1)` },
   ];
 };
@@ -706,6 +727,7 @@ export const getHistogramDensityCurveData = (options: HistogramSpecOptions): Sou
         as: [HISTOGRAM_CURVE_X, densityField],
       },
       { type: 'formula', as: HISTOGRAM_CURVE_Y, expr: `datum.${densityField} * ${getDensityCurveScaleExpr(options)}` },
+      ...getSeriesIdTransform(isHistogramStacked(options) ? [] : getHistogramSeriesFields(options)),
     ],
   };
 };

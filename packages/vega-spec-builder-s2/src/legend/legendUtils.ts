@@ -48,6 +48,7 @@ import {
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue, spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
 
+import { getFieldExpr } from '../data/dataUtils.js';
 import { getDeemphasisRamp } from '../marks/hoverAnimationUtils.js';
 import { getPathFromSymbolShape } from '../specUtils.js';
 import {
@@ -325,7 +326,7 @@ export const getSymbolEncodings = (facets: Facet[], options: LegendSpecOptions):
       typeof ref === 'object' && !Array.isArray(ref) && Object.keys(ref).length === 1 && 'value' in ref;
     Object.assign(isConstant ? enter : update, { [key]: ref });
   }
-  const symbols: GuideEncodeEntry<SymbolEncodeEntry> = JSON.parse(JSON.stringify({ enter, update }));
+  const symbols: GuideEncodeEntry<SymbolEncodeEntry> = { enter, update };
   if (!Object.keys(enter).length) delete symbols.enter;
   return {
     entries: {
@@ -348,7 +349,8 @@ const getSymbolFacetEncoding = <T>({
 }): BaseValueRef<T> | undefined => {
   if (customValue) {
     if (typeof customValue === 'string') {
-      return { signal: `scale('${facetType}', data('${name}Aggregate')[datum.index].${customValue})` };
+      const field = getFieldExpr(customValue, `data('${name}Aggregate')[datum.index]`);
+      return { signal: `scale('${facetType}', ${field})` };
     }
     return { value: customValue.value };
   }
@@ -368,15 +370,17 @@ const getSymbolFacetEncoding = <T>({
 
   const facet = facets.find((f) => f.facetType === facetType);
   if (!facet) return;
+  const field = getFieldExpr(facet.field, `data('${name}Aggregate')[datum.index]`);
   const secondaryFacet = facets.find((f) => f.facetType === secondaryFacetMapping[facetType].scale);
   if (secondaryFacet) {
     const { scale, signal } = secondaryFacetMapping[facetType];
+    const secondaryField = getFieldExpr(secondaryFacet.field, `data('${name}Aggregate')[datum.index]`);
     return {
-      signal: `scale('${signal}', data('${name}Aggregate')[datum.index].${facet.field})[indexof(domain('${scale}'), data('${name}Aggregate')[datum.index].${secondaryFacet.field})% length(scale('${signal}', data('${name}Aggregate')[datum.index].${facet.field}))]`,
+      signal: `scale('${signal}', ${field})[indexof(domain('${scale}'), ${secondaryField})% length(scale('${signal}', ${field}))]`,
     };
   }
 
-  return { signal: `scale('${facetType}', data('${name}Aggregate')[datum.index].${facet.field})` };
+  return { signal: `scale('${facetType}', ${field})` };
 };
 
 export const getHiddenSeriesColorRule = (

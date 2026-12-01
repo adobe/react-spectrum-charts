@@ -11,6 +11,7 @@
  */
 import { produce } from 'immer';
 import { Compare, Data, FormulaTransform, SourceData, Transforms, ValuesData } from 'vega';
+import { splitAccessPath } from 'vega-util';
 
 import {
   DEFAULT_TIME_DIMENSION,
@@ -72,9 +73,19 @@ export const getFilteredTableData = (data: Data[]): SourceData => {
   return data.find((d) => d.name === FILTERED_TABLE) as SourceData;
 };
 
+/** Gets a Vega field accessor, preserving nested paths and escaping literal property names. */
+export const getFieldExpr = (field: string, object: string): string =>
+  splitAccessPath(field).reduce(
+    (path, key) => (/^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`),
+    object
+  );
+
+/** Gets a field accessor for the current Vega datum. */
+export const getDatumFieldExpr = (field: string): string => getFieldExpr(field, 'datum');
+
 export const getSeriesIdTransform = (facets: string[]): FormulaTransform[] => {
   if (facets.length === 0) return [];
-  const expr = facets.map((facet) => `datum.${facet}`).join(' + " | " + ');
+  const expr = facets.map(getDatumFieldExpr).join(' + " | " + ');
   return [
     {
       type: 'formula',

@@ -34,7 +34,6 @@ import {
   addSignals,
   getHistogramCellColorScale,
   getHistogramCellLegends,
-  getHistogramValueDomain,
   setScales,
 } from './histogramSpecBuilder.js';
 import {
@@ -189,9 +188,10 @@ describe('horizontal histograms', () => {
   });
 });
 
-describe('getHistogramValueDomain()', () => {
+describe('density curve scales', () => {
   test('includes the density curve', () => {
-    expect(getHistogramValueDomain({ ...defaultHistogramOptions, densityCurve: true })).toStrictEqual({
+    const scales = setScales([], { ...defaultHistogramOptions, densityCurve: true });
+    expect(scales.find(({ name }) => name === 'yLinear')).toHaveProperty('domain', {
       fields: [
         { data: 'histogram0_bins', field: HISTOGRAM_Y1 },
         { data: 'histogram0_curveData', field: 'rscHistogramCurveY' },

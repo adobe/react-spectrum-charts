@@ -145,7 +145,7 @@ describe('getUniformBinTransforms()', () => {
       {
         type: 'bin',
         field: 'value',
-        extent: { signal: 'histogram0_extent' },
+        extent: { signal: 'isFinite(histogram0_extent[0]) ? histogram0_extent : [0, 1]' },
         maxbins: { signal: getDefaultBinCountExpr('histogram0_values') },
         nice: true,
         as: [HISTOGRAM_BIN_START, HISTOGRAM_BIN_END],
@@ -188,7 +188,9 @@ describe('getCustomBinIndexExpr()', () => {
   });
 
   test('finds the bin for several edges', () => {
-    expect(getCustomBinIndexExpr('v', [0, 5, 20, 50])).toBe('v < 0 || v > 50 ? -1 : v < 5 ? 0 : v < 20 ? 1 : 2');
+    expect(getCustomBinIndexExpr('v', [0, 5, 20, 50])).toBe(
+      'v < 0 || v > 50 ? -1 : v < 5 ? (0) : (v < 20 ? (1) : (2))'
+    );
   });
 });
 
@@ -435,7 +437,7 @@ describe('weight', () => {
   test('ignores rows without a finite weight', () => {
     expect(getHistogramValuesData(weighted).transform?.[0]).toHaveProperty(
       'expr',
-      'isNumber(datum.value) && isFinite(datum.value) && isNumber(datum.revenue) && isFinite(datum.revenue)'
+      'isNumber(datum.value) && isFinite(datum.value) && isNumber(datum.revenue) && isFinite(datum.revenue) && datum.revenue >= 0'
     );
   });
 });
@@ -494,6 +496,13 @@ describe('dodged layout', () => {
         { type: 'aggregate', groupby: ['series'] },
         { type: 'formula', as: 'histogram0_seriesOrder', expr: "indexof(domain('color'), datum.series)" },
         { type: 'collect', sort: { field: 'histogram0_seriesOrder' } },
+        {
+          type: 'window',
+          sort: { field: 'histogram0_seriesOrder' },
+          ops: ['row_number'],
+          as: ['histogram0_dodgeIndex'],
+        },
+        { type: 'formula', as: 'histogram0_dodgeIndex', expr: 'datum.histogram0_dodgeIndex - 1' },
       ],
     });
   });
@@ -501,9 +510,12 @@ describe('dodged layout', () => {
   test('places each series within its bin', () => {
     expect(getHistogramDodgeTransforms(dodged)).toStrictEqual([
       {
-        type: 'formula',
-        as: 'histogram0_dodgeIndex',
-        expr: "indexof(pluck(data('histogram0_series'), 'series'), datum.series)",
+        type: 'lookup',
+        from: 'histogram0_series',
+        key: 'series',
+        fields: ['series'],
+        values: ['histogram0_dodgeIndex'],
+        as: ['histogram0_dodgeIndex'],
       },
       { type: 'formula', as: 'histogram0_dodgeCount', expr: "max(length(data('histogram0_series')), 1)" },
     ]);

@@ -58,7 +58,7 @@ export interface HistogramOptions {
   extent?: [number, number];
   /** Value a bin edge lines up with, e.g. `0` for bins on whole steps from zero. Ignored with `binEdges`. */
   binAnchor?: number;
-  /** Numeric data key whose values are summed per bin instead of counting rows. */
+  /** Numeric data key whose nonnegative values are summed per bin; rows with negative or non-finite weights are ignored. */
   weight?: string;
   /** Direction the bars grow: `vertical` bins along the x axis, `horizontal` bins along the y axis. Ignored for 2D histograms. Defaults to `vertical`. */
   orientation?: Orientation;

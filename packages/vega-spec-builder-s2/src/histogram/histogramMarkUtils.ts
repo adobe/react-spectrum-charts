@@ -387,8 +387,8 @@ export const getHistogramDensityCurveMarks = (options: HistogramSpecOptions): Ma
         [binChannel]: { scale: binScale, field: HISTOGRAM_CURVE_X },
         [valueChannel]: { scale: valueScale, field: HISTOGRAM_CURVE_Y },
         stroke: series ? { scale: COLOR_SCALE, field: series } : { value: getS2ColorValue('gray-800', colorScheme) },
-        strokeWidth: { signal: CHART_SIZE_STROKE_WIDTH },
-        opacity: isDrawInAnimate ? { signal: DRAW_IN_ANIM_T_EASED } : { value: 1 },
+        strokeWidth: [{ signal: CHART_SIZE_STROKE_WIDTH }],
+        opacity: [isDrawInAnimate ? { signal: DRAW_IN_ANIM_T_EASED } : { value: 1 }],
       },
     },
   };

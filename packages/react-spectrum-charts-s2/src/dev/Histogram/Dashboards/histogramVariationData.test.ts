@@ -9,6 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { createRandom } from '../../../storyShared/Histogram/data.js';
 import {
   getHistogramSeries,
   getQuantile,
@@ -19,6 +20,13 @@ import {
 } from './histogramVariationData.js';
 
 describe('Histogram variation datasets', () => {
+  test('preserves the seeded sequence across 32-bit wrapping', () => {
+    const random = createRandom(2026);
+    expect(Array.from({ length: 6 }, random)).toEqual([
+      0.45540769933722913, 0.30849614599719644, 0.6611574492417276, 0.6184752183035016, 0.15228010178543627,
+      0.22184331016615033,
+    ]);
+  });
   test('provides a selector option for every fixture', () => {
     expect(histogramDatasetOptions.map(({ value }) => value).sort()).toEqual(
       Object.keys(histogramVariationDatasets).sort()

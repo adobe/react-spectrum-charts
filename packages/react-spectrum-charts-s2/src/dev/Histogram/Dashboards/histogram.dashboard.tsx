@@ -246,6 +246,32 @@ const binVariations: Variation[] = [
     render: () => <HistogramVariationChart histogramProps={{ metric: 'duration' }} />,
   },
   {
+    id: 'escaped-metric',
+    title: 'Metric and series names with spaces',
+    description: 'Binning, dodging and density curves accept field names containing spaces and hyphens.',
+    dataset: 'standard',
+    coverage: ['metric=response time', 'color=client-type', 'layout=dodged', 'densityCurve=true'],
+    render: () => (
+      <HistogramVariationChart
+        data={(data) => data.map((row) => ({ ...row, 'response time': row.value, 'client-type': row.series }))}
+        histogramProps={{ metric: 'response time', color: 'client-type', layout: 'dodged', densityCurve: true }}
+        legend={() => <Legend highlight />}
+      />
+    ),
+  },
+  {
+    id: 'shared-scales',
+    title: 'Two Histograms sharing axes',
+    description: 'Both the binned ranges and bar heights contribute to the shared axes.',
+    dataset: 'standard',
+    coverage: ['metric=value', 'name=alternateHistogram', 'Axis'],
+    render: () => (
+      <HistogramVariationChart
+        siblings={() => <Histogram name="alternateHistogram" metric="duration" color={{ value: 'categorical-200' }} />}
+      />
+    ),
+  },
+  {
     id: 'bin-count-few',
     title: 'Few bins',
     description: 'At most 5 bins; the step is rounded to a nice number.',
@@ -284,10 +310,13 @@ const binVariations: Variation[] = [
     title: 'Inner extent',
     description: 'Bins only the 10th to 90th percentile; rows outside the extent are dropped.',
     dataset: 'standard',
-    coverage: ['extent=[p10,p90]'],
+    coverage: ['extent=[p10,p90]', 'densityCurve=true'],
     render: () => (
       <HistogramVariationChart
-        histogramProps={(data) => ({ extent: [getQuantile(data, 0.1), getQuantile(data, 0.9)] })}
+        histogramProps={(data) => ({
+          extent: [getQuantile(data, 0.1), getQuantile(data, 0.9)],
+          densityCurve: true,
+        })}
       />
     ),
   },
@@ -383,6 +412,22 @@ const weightVariations: Variation[] = [
     coverage: ['weight=duration', 'yValue=percent'],
     render: () => (
       <HistogramVariationChart histogramProps={{ weight: 'duration', yValue: 'percent' }} axes={percentAxes} />
+    ),
+  },
+  {
+    id: 'weight-invalid',
+    title: 'Negative and zero weights',
+    description: 'Negative weights are excluded from bins and totals; zero weights are retained.',
+    dataset: 'standard',
+    coverage: ['weight=duration', 'yValue=percent'],
+    render: () => (
+      <HistogramVariationChart
+        data={(data) =>
+          data.map((row, index) => ({ ...row, duration: (index % 3) - 1 }))
+        }
+        histogramProps={{ weight: 'duration', yValue: 'percent' }}
+        axes={percentAxes}
+      />
     ),
   },
   {
@@ -593,11 +638,11 @@ const densityCurveVariations: Variation[] = [
     title: 'Density curves over overlaid series',
     description: 'Overlaid series get one curve each in the series color.',
     dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=overlaid'],
+    coverage: ['densityCurve=true', 'color=series', 'layout=overlaid', 'Legend.highlight=true'],
     render: () => (
       <HistogramVariationChart
         histogramProps={{ densityCurve: true, color: 'series', layout: 'overlaid' }}
-        legend={seriesLegend}
+        legend={() => <Legend title="Series" highlight />}
       />
     ),
   },
@@ -606,10 +651,24 @@ const densityCurveVariations: Variation[] = [
     title: 'Density curves over dodged series',
     description: 'Dodged series get one curve each in the series color.',
     dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=dodged'],
+    coverage: ['densityCurve=true', 'color=series', 'layout=dodged', 'Legend.isToggleable=true'],
     render: () => (
       <HistogramVariationChart
         histogramProps={{ densityCurve: true, color: 'series', layout: 'dodged' }}
+        legend={() => <Legend title="Series" highlight isToggleable />}
+      />
+    ),
+  },
+  {
+    id: 'density-curve-controlled',
+    title: 'Controlled density-curve highlight',
+    description: 'The first series stays emphasized while the other curves and bars fade.',
+    dataset: 'standard',
+    coverage: ['densityCurve=true', 'color=series', 'layout=overlaid', 'Chart.highlightedSeries'],
+    render: () => (
+      <HistogramVariationChart
+        histogramProps={{ densityCurve: true, color: 'series', layout: 'overlaid' }}
+        chartProps={(data) => ({ highlightedSeries: data[0]?.series })}
         legend={seriesLegend}
       />
     ),
@@ -1184,6 +1243,14 @@ const siblingVariations: Variation[] = [
     render: () => <HistogramVariationChart chartProps={{ emptyStateText: 'No requests' }} data={[]} />,
   },
   {
+    id: 'invalid-observations',
+    title: 'No valid observations',
+    description: 'Nonempty data with no finite metric values draws no bars and keeps finite axes.',
+    dataset: 'standard',
+    coverage: ['metric=value'],
+    render: () => <HistogramVariationChart data={(data) => data.map((row) => ({ ...row, value: Number.NaN }))} />,
+  },
+  {
     id: 'loading',
     title: 'Loading',
     description: 'Shows the loading spinner in place of the chart.',
@@ -1253,6 +1320,8 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
     'density-curve-cumulative',
     'density-curve-edges',
     'density-curve-edges-count',
+    'density-curve-controlled',
+    'extent-inner',
     'horizontal-density-curve',
     'weight-density-curve',
   ],
@@ -1268,8 +1337,8 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
     'layout-dodged-static',
     'horizontal-dodged',
   ],
-  metric: ['defaults', 'custom-metric'],
-  name: ['defaults', 'named-interactive'],
+  metric: ['defaults', 'custom-metric', 'escaped-metric', 'invalid-observations', 'shared-scales'],
+  name: ['defaults', 'named-interactive', 'shared-scales'],
   onClick: ['on-click'],
   orientation: [
     'defaults',
@@ -1283,6 +1352,7 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
   weight: [
     'weight-sum',
     'weight-percent',
+    'weight-invalid',
     'weight-series',
     'weight-cumulative',
     'weight-density-curve',
@@ -1355,6 +1425,8 @@ const axisCoverage: SiblingCoverage<AxisProps> = {
   ],
 };
 const legendCoverage: SiblingCoverage<LegendProps> = {
+  highlight: ['density-curve-overlaid', 'density-curve-dodged', 'escaped-metric'],
+  isToggleable: ['density-curve-dodged'],
   position: ['color-series', 'legend-position'],
   title: ['color-series', 'legend-position', 'layout-dodged', 'horizontal-dodged'],
 };
@@ -1369,6 +1441,7 @@ const chartCoverage: SiblingCoverage<ChartProps> = {
   colorScheme: ['dark-background', 'two-d-dark'],
   emptyStateText: ['empty-state'],
   loading: ['loading'],
+  highlightedSeries: ['density-curve-controlled'],
   locale: ['locale'],
   renderer: { skip: 'Covered by the dashboard Renderer control' },
 };
