@@ -92,6 +92,19 @@ describe('native Line hover points', () => {
     expect(getLineHoverDatum(group, 10)).toBeNull();
   });
 
+  test('nearest-date backgrounds retain the selected point geometry for action anchors', () => {
+    const scene: Scene & { root?: Scene } = view.scenegraph();
+    const points = scene.root?.items[0].items.find(({ name }) => name === 'line0_pointsForVoronoi')?.items;
+    if (!points?.length) throw new Error('Expected background hover points.');
+    for (const point of points) {
+      if (!point.datum) throw new Error('Expected point data.');
+      const y = view.scale('yLinear')(Reflect.get(point.datum, 'value'));
+      expect(point.y).toBe(y);
+      expect(point.bounds.y1).toBe(y);
+      expect(point.bounds.y2).toBe(y);
+    }
+  });
+
   test('non-primary curves cannot intercept the nearest-date background', () => {
     const scene: Scene & { root?: Scene } = view.scenegraph();
     const other = scene.root?.items[0].items.find(({ name }) => name === 'line0_curveTargets')?.items[1];

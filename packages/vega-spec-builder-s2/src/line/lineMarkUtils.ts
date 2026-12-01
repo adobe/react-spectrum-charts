@@ -521,7 +521,7 @@ const getVoronoiMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark
     // points used for the voronoi transform
     getLinePointsForVoronoi(lineOptions, adaptive ? `${name}_adaptiveBackground` : dataSource, adaptive),
     // voronoi transform used to get nearest point paths
-    getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`),
+    getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`, adaptive),
   ];
 };
 
@@ -546,7 +546,7 @@ const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: strin
         stroke: { value: 'transparent' },
       },
       update: {
-        y: dimensionOnly ? { value: 0 } : getLineYEncoding(lineOptions, metric),
+        y: getLineYEncoding(lineOptions, metric),
         // matches the highlight point's extent so hovering doesn't change the autosize bounds
         size: dimensionOnly ? { value: 0 } : getPointSizeEncoding(pointSize),
         strokeWidth: dimensionOnly ? { value: 0 } : { signal: CHART_SIZE_HOVER_STROKE_WIDTH },

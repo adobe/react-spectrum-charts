@@ -33,11 +33,11 @@ const openStory = async (page: Page, renderer: string, interpolate: string) => {
 };
 
 /** Measures the actual rendered curve between its first two dates. */
-const measure = async (page: Page) =>
+const measure = async (page: Page, fraction = 0.175) =>
   page
     .locator('g.line0 > path')
     .first()
-    .evaluate((element: SVGPathElement) => {
+    .evaluate((element: SVGPathElement, fraction: number) => {
       const matrix = element.getScreenCTM();
       if (!matrix) throw new Error('Expected rendered curve coordinates.');
       const at = (length: number) => {
@@ -46,7 +46,7 @@ const measure = async (page: Page) =>
       };
       const start = at(0);
       const end = at(element.getTotalLength());
-      const targetX = start.x + (end.x - start.x) * 0.175;
+      const targetX = start.x + (end.x - start.x) * fraction;
       let low = 0;
       let high = element.getTotalLength();
       for (let i = 0; i < 30; i++) {
@@ -70,7 +70,7 @@ const measure = async (page: Page) =>
         near: offset(3),
         far: offset(5),
       };
-    });
+    }, fraction);
 
 for (const interpolate of interpolations) {
   for (const renderer of ['svg', 'canvas'] as const) {
@@ -81,6 +81,7 @@ for (const interpolate of interpolations) {
       const svg = await browser.newPage();
       await openStory(svg, 'svg', interpolate);
       const targets = await measure(svg);
+      const previousDate = await measure(svg, 0.075);
       await svg.close();
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -94,6 +95,14 @@ for (const interpolate of interpolations) {
       await expect(page.getByTestId('adaptive-status')).toHaveAttribute('data-click', '0-1:item');
       await page.mouse.click(targets.near.x, targets.near.y, { button: 'right' });
       await expect(page.getByTestId('adaptive-status')).toHaveAttribute('data-context', '0-1:item');
+      await expect(page.getByTestId('adaptive-status')).toHaveAttribute('data-history', '["over:0-1"]');
+      await page.mouse.move(previousDate.curve.x, previousDate.curve.y);
+      await expect(page.getByTestId('adaptive-status')).toHaveAttribute('data-hover', '0-0:item');
+      await expect(page.getByTestId('adaptive-inspect')).toHaveText('0-0:item');
+      await expect(page.getByTestId('adaptive-status')).toHaveAttribute(
+        'data-history',
+        '["over:0-1","out:0-1","over:0-0"]'
+      );
       await page.mouse.move(targets.far.x, targets.far.y);
       await expect(page.getByTestId('adaptive-status')).toHaveAttribute('data-hover', /^\d-1:dimension$/);
       await expect(page.getByTestId('adaptive-inspect')).toHaveText(/^\d-1:dimension$/);
