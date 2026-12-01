@@ -108,6 +108,8 @@ const LineInspectStory: StoryFn<typeof ChartInspect> = (args): ReactElement => {
 };
 
 const channels = [
+  'https://analytics.example.com/app/?redirect=https%3A%2F%2Fcdn.example.com%2Fassets%2Fapplications%2Freporting%2Fruntime.abcdef123456.js&shell_domain=portal.example.com#/workspace/reports/traffic-overview',
+  'https://reports.example.org/app/?redirect=https%3A%2F%2Fstatic.example.org%2Fassets%2Fapplications%2Fdashboard%2Fruntime.987654fedcba.js&shell_domain=dashboard.example.org#/workspace/reports/conversions',
   'Organic search',
   'Paid search',
   'Email',
@@ -130,7 +132,7 @@ const channelData = channels.flatMap((series, seriesIndex) =>
   Array.from({ length: 10 }, (_, day) => ({
     datetime: 1667890800000 + day * 86400000,
     series,
-    value: Math.round((16 - seriesIndex) * 900 + ((seriesIndex * 37 + day * 53) % 11) * 140),
+    value: Math.round((channels.length - seriesIndex) * 900 + ((seriesIndex * 37 + day * 53) % 11) * 140),
   }))
 );
 
