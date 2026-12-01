@@ -9,169 +9,154 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Scene, SceneGroup, View, parse } from 'vega';
+import { Scene, SceneGroup, View, expressionFunction, parse } from 'vega';
 
-import { Datum } from '../types/index.js';
-import { getAdaptiveLineHover } from './adaptiveHoverUtils.js';
+import { TABLE } from '@spectrum-charts/core-s2/constants';
 
-const rows: Datum[] = [
-  { id: 'a1', rscMarkId: 1, rscSeriesId: 'a', x: 10, y: 20 },
-  { id: 'a2', rscMarkId: 2, rscSeriesId: 'a', x: 90, y: 30 },
-  { id: 'b1', rscMarkId: 3, rscSeriesId: 'b', x: 20, y: 70 },
-  { id: 'b2', rscMarkId: 4, rscSeriesId: 'b', x: 80, y: 60 },
-];
+import { buildSpec } from '../chartSpecBuilder.js';
+import { getExpressionFunctions } from '../expressionFunctions/expressionFunctions.js';
+import { getLineHoverDatum, getLineHoverPoint } from './adaptiveHoverUtils.js';
 
-const canvasContext = document.createElement('canvas').getContext('2d');
-if (!canvasContext) throw new Error('Expected a mocked Canvas 2D context.');
-
-describe('getAdaptiveLineHover()', () => {
+describe('native Line hover points', () => {
   let view: View;
   let group: SceneGroup;
-  let stroke: jest.SpyInstance;
 
   beforeEach(async () => {
-    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvasContext);
-    stroke = jest.spyOn(canvasContext, 'isPointInStroke').mockReset().mockReturnValue(false);
-    view = new View(
-      parse({
-        width: 100,
-        height: 100,
-        data: [{ name: 'table', values: rows }],
-        marks: [
-          {
-            name: 'line0_group',
-            type: 'group',
-            from: { facet: { name: 'series', data: 'table', groupby: 'rscSeriesId' } },
-            marks: [
-              {
-                name: 'line0',
-                type: 'line',
-                from: { data: 'series' },
-                encode: { update: { x: { field: 'x' }, y: { field: 'y' }, stroke: { value: 'blue' } } },
-              },
-            ],
-          },
-        ],
-      }),
-      { renderer: 'none' }
-    );
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', () => 400);
+    const data = [
+      { id: 'a1', datetime: 1, value: 20, series: 'a' },
+      { id: 'a2', datetime: 2, value: 200, series: 'a' },
+      { id: 'a3', datetime: 3, value: 30, series: 'a' },
+      { id: 'b1', datetime: 1, value: 60, series: 'b' },
+      { id: 'b2', datetime: 2, value: 70, series: 'b' },
+    ];
+    const spec = buildSpec({
+      animations: false,
+      idKey: 'id',
+      data,
+      axes: [{ position: 'left', range: [0, 100] }],
+      marks: [
+        {
+          markType: 'line',
+          color: 'series',
+          primarySeries: ['a'],
+          scaleType: 'linear',
+          interactionMode: 'adaptive',
+          chartInspects: [{}],
+        },
+      ],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data.');
+    table.values = data;
+    view = new View(parse(spec), { renderer: 'none' }).width(400).height(240);
     await view.runAsync();
     const scene: Scene & { root?: Scene } = view.scenegraph();
-    if (!scene.root) throw new Error('Expected the Vega scenegraph root.');
-    group = scene.root.items[0];
+    const targets = scene.root?.items[0].items.find(({ name }) => name === 'line0_curveTargets');
+    if (!targets) throw new Error('Expected native curve targets.');
+    group = targets.items[0];
   });
 
-  afterEach(() => {
-    view.finalize();
-    jest.restoreAllMocks();
+  afterEach(() => view.finalize());
+
+  test('resolves an actual eligible scene item, retaining its native point bounds and inspect payload', () => {
+    const points = group.items.find(({ role }) => role === 'rsc-line-hover-points')?.items;
+    if (!points) throw new Error('Expected native hover points.');
+    expect(points.map(({ datum }) => datum && Reflect.get(datum, 'id'))).toEqual(['a1', 'a3']);
+    const point = getLineHoverPoint(group, points[1].x - 1);
+    expect(point).toBe(points[1]);
+    expect(point?.bounds).toMatchObject({ x1: points[1].x, y1: points[1].y, x2: points[1].x, y2: points[1].y });
+    expect(point && Reflect.get(point, 'tooltip')).toMatchObject({ id: 'a3', rscHoverTarget: 'item' });
+    expect(getLineHoverDatum(group, points[1].x - 1)).toBe(points[1].datum);
   });
 
-  test('uses the nearest date on the plot background and returns the eligible datum', () => {
-    const eligible = rows.map((row) => ({ ...row, label: 'eligible' }));
-    expect(getAdaptiveLineHover(group, 79, 45, 'line0', eligible, 'id')).toEqual({
-      ...eligible[3],
-      rscHoverTarget: 'dimension',
-      rscHoverPoint: { x: 80, y: 60 },
-    });
-    expect(stroke).toHaveBeenCalledTimes(2);
+  test('resolves the nearest eligible date on either side of an excluded point', () => {
+    const points = group.items.find(({ role }) => role === 'rsc-line-hover-points')?.items;
+    if (!points) throw new Error('Expected native hover points.');
+    const middle = (points[0].x + points[1].x) / 2;
+    expect(getLineHoverDatum(group, middle - 1)).toMatchObject({ id: 'a1' });
+    expect(getLineHoverDatum(group, middle + 1)).toMatchObject({ id: 'a3' });
+    expect(getLineHoverDatum(group, -10)).toMatchObject({ id: 'a1' });
   });
 
-  test('prefers the hit curve over a closer date on another curve', () => {
-    stroke.mockReturnValueOnce(true);
-    expect(getAdaptiveLineHover(group, 79, 29, 'line0', rows, 'id')).toEqual({
-      ...rows[1],
-      rscHoverTarget: 'item',
-      rscHoverPoint: { x: 90, y: 30 },
-    });
-    expect(stroke).toHaveBeenCalledWith(expect.any(Path2D), 79, 29);
-    expect(canvasContext.lineWidth).toBe(8);
-    expect(canvasContext.lineCap).toBe('round');
+  test('retains the complete rendered geometry separately from eligible tooltip points', () => {
+    const curve = group.items.find(({ role }) => role === 'rsc-line-hover-curve');
+    expect(curve?.items.map(({ datum }) => datum && Reflect.get(datum, 'id'))).toEqual(['a1', 'a2', 'a3']);
+    expect(curve?.items[0]).toMatchObject({ strokeWidth: 8, fill: null, stroke: 'transparent' });
   });
 
-  test('uses the last hit curve when curves overlap', () => {
-    stroke.mockReturnValue(true);
-    expect(getAdaptiveLineHover(group, 11, 20, 'line0', rows, 'id')).toMatchObject({
-      id: 'b1',
-      rscHoverTarget: 'item',
-    });
+  test('clears selection when the eligible scene is removed', () => {
+    group.items = [];
+    expect(getLineHoverPoint(group, 10)).toBeNull();
+    expect(getLineHoverDatum(group, 10)).toBeNull();
   });
 
-  test.each([undefined, null, ['a']] as const)('supports the primary series filter %p', (primarySeries) => {
-    const selected = getAdaptiveLineHover(group, 79, 45, 'line0', rows, 'id', primarySeries && [...primarySeries]);
-    expect(selected?.id).toBe(primarySeries ? 'a2' : 'b2');
-  });
-
-  test('excludes ineligible points and series even if their curve is hit', () => {
-    stroke.mockReturnValue(true);
-    expect(getAdaptiveLineHover(group, 79, 45, 'line0', [rows[0], rows[2]], 'id', ['a'])).toMatchObject({
-      id: 'a1',
-      rscHoverTarget: 'item',
-    });
-    expect(stroke).toHaveBeenCalledTimes(1);
-    expect(getAdaptiveLineHover(group, 79, 45, 'line0', rows, 'id', [])).toBeNull();
-    expect(getAdaptiveLineHover(group, 79, 45, 'line0', [], 'id')).toBeNull();
-  });
-
-  test.each([
-    [-1, 50],
-    [50, -1],
-    [101, 50],
-    [50, 101],
-  ])('does not pick outside the plot at (%s, %s)', (x, y) => {
-    expect(getAdaptiveLineHover(group, x, y, 'line0', rows, 'id')).toBeNull();
-    expect(stroke).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    [0, 0],
-    [100, 100],
-  ])('allows picking at the plot boundary (%s, %s)', (x, y) => {
-    expect(getAdaptiveLineHover(group, x, y, 'line0', rows, 'id')).not.toBeNull();
-  });
-
-  test('ignores missing groups, unrelated marks, empty lines, and points without data', () => {
-    expect(getAdaptiveLineHover(group, 50, 50, 'missing', rows, 'id')).toBeNull();
-    const facets = group.items[0].items;
-    facets[0].items.push({ ...facets[0].items[0], name: 'unrelated' });
-    facets[0].items[0].marktype = 'symbol';
-    facets[1].items[0].items = [];
-    expect(getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id')).toBeNull();
-    facets[0].items[0].marktype = 'line';
-    facets[0].items[0].items[0].datum = undefined;
-    expect(getAdaptiveLineHover(group, 10, 20, 'line0', rows, 'id')).toMatchObject({ id: 'a2' });
-  });
-
-  test('reuses unchanged paths and rebuilds them when curve geometry changes', () => {
-    getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id');
-    const firstPath = stroke.mock.calls[0][0];
-    getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id');
-    expect(stroke.mock.calls[2][0]).toBe(firstPath);
-    group.items[0].items[0].items[0].items[0].y += 10;
-    getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id');
-    expect(stroke.mock.calls[4][0]).not.toBe(firstPath);
-  });
-
-  test('fails explicitly when Canvas 2D is unavailable', () => {
-    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    jest.isolateModules(() => {
-      const isolated = jest.requireActual<typeof import('./adaptiveHoverUtils.js')>('./adaptiveHoverUtils.js');
-      expect(() => isolated.getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id')).toThrow(
-        'Adaptive Line hover requires a Canvas 2D context and Path2D.'
-      );
-    });
-  });
-
-  test.each([undefined, {}, { line: undefined }, { line: { attr: null } }])(
-    'fails explicitly when the Vega line renderer is unavailable: %p',
-    (registry) => {
-      jest.isolateModules(() => {
-        const runtime = jest.requireActual<typeof import('vega') & { Marks?: unknown }>('vega');
-        jest.replaceProperty(runtime, 'Marks', registry);
-        const isolated = jest.requireActual<typeof import('./adaptiveHoverUtils.js')>('./adaptiveHoverUtils.js');
-        expect(() => isolated.getAdaptiveLineHover(group, 50, 50, 'line0', rows, 'id')).toThrow(
-          'Adaptive Line hover requires the Vega line renderer.'
-        );
-      });
+  test('nearest-date backgrounds retain the selected point geometry for action anchors', () => {
+    const scene: Scene & { root?: Scene } = view.scenegraph();
+    const points = scene.root?.items[0].items.find(({ name }) => name === 'line0_pointsForVoronoi')?.items;
+    if (!points?.length) throw new Error('Expected background hover points.');
+    for (const point of points) {
+      if (!point.datum) throw new Error('Expected point data.');
+      const y = view.scale('yLinear')(Reflect.get(point.datum, 'value'));
+      expect(point.y).toBe(y);
+      expect(point.bounds.y1).toBe(y);
+      expect(point.bounds.y2).toBe(y);
     }
-  );
+  });
+
+  test('non-primary curves cannot intercept the nearest-date background', () => {
+    const scene: Scene & { root?: Scene } = view.scenegraph();
+    const other = scene.root?.items[0].items.find(({ name }) => name === 'line0_curveTargets')?.items[1];
+    if (!other) throw new Error('Expected the non-primary curve.');
+    expect(getLineHoverPoint(other, 100)).toBeNull();
+    expect(other.items.find(({ role }) => role === 'rsc-line-hover-curve')?.items[0]).toMatchObject({ stroke: null });
+    expect(view.data('line0_adaptiveBackground').every((datum) => datum.series === 'a')).toBe(true);
+  });
+
+  test('hiding the primary series removes its background and curve targets', async () => {
+    await view.signal('hiddenSeries', ['a']).runAsync();
+    expect(view.data('line0_adaptiveBackground')).toHaveLength(0);
+    const scene: Scene & { root?: Scene } = view.scenegraph();
+    const targets = scene.root?.items[0].items.find(({ name }) => name === 'line0_curveTargets');
+    expect(targets?.items).toHaveLength(1);
+    expect(targets && getLineHoverPoint(targets.items[0], 100)).toBeNull();
+  });
+
+  test.each([
+    'linear',
+    'monotone',
+    'natural',
+    'basis',
+    'cardinal',
+    'catmull-rom',
+    'step',
+    'step-before',
+    'step-after',
+  ] as const)('%s native hit geometry follows the entire rendered curve, including null gaps', async (interpolate) => {
+    const data = [20, 30, 50, 25, null, 40, 35, 45, 50].map((value, datetime) => ({ value, datetime }));
+    const spec = buildSpec({
+      data,
+      animations: false,
+      marks: [{ markType: 'line', scaleType: 'linear', interactionMode: 'adaptive', interpolate, chartInspects: [{}] }],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data.');
+    table.values = data;
+    const geometryView = new View(parse(spec), { renderer: 'none' }).width(400).height(240);
+    try {
+      await geometryView.runAsync();
+      const svg = new DOMParser().parseFromString(await geometryView.toSVG(), 'image/svg+xml');
+      const line = svg.querySelector('g.line0 > path')?.getAttribute('d');
+      const hit = svg.querySelector('g.line0_curveTarget > path')?.getAttribute('d');
+      if (!line || !hit) throw new Error('Expected native line and hit paths.');
+      const lineSegments = line.match(/M[^M]+/g) ?? [];
+      const hitSegments = hit.match(/M[^M]+/g) ?? [];
+      expect(lineSegments).toHaveLength(2);
+      expect(hitSegments).toHaveLength(2);
+      lineSegments.forEach((segment, index) => expect(hitSegments[index].startsWith(segment)).toBe(true));
+    } finally {
+      geometryView.finalize();
+    }
+  });
 });
