@@ -24,8 +24,8 @@ import {
   LinePaddingPlayground,
   LinePlayground,
   LinePointPlayground,
-  LineScaleTypePlayground,
   LinePrimarySeriesPlayground,
+  LineScaleTypePlayground,
   LineSegmentPlayground,
   LineSeriesPlayground,
   LineSizePlayground,
@@ -36,7 +36,7 @@ import {
 # Line
 
 `onMouseOver` and `onMouseOut` receive the original point datum when the pointer
-enters or leaves a point's interaction region, using the configured nearest/item
+enters or leaves a point's interaction region, using the configured
 interaction mode. They work without a tooltip or click handler. These callbacks
 are separate from `ChartInspect` rendering; clear external highlights when the
 chart is replaced or unmounted as well as on pointer leave.
@@ -221,6 +221,10 @@ its value next to it.
 
 - `interactionMode="nearest"` (the default) picks the point closest to the pointer anywhere in the
   plot. `item` picks a point only when the pointer is over it.
+- `interactionMode="adaptive"` picks one series within 4px of its rendered curve,
+  including between data points, and otherwise picks all series at the nearest date.
+  Inspection receives `rscHoverTarget: 'item'` or `'dimension'` respectively.
+  Curve inspection and actions use that series' nearest eligible point as their anchor.
 - `dimensionHover` highlights every series at the hovered x value and labels each of them.
 - `showHoverLabel={false}` hides the value label. `ChartInspect` always hides it, since the inspect
   dialog shows the value. Set `hoverLabelKey` to show another field, such as a pre-formatted string.
