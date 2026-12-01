@@ -18,13 +18,14 @@ import { Donut } from '../components/Donut/index.js';
 import { Line } from '../components/Line/index.js';
 import { Scatter } from '../lab/components/Scatter/index.js';
 import { BarElement, ChartChildElement, DonutElement, LineElement, ScatterElement } from '../types/index.js';
-import { getAllMarkElements } from '../utils/index.js';
+import { getAllMarkElements, getElementDisplayName } from '../utils/index.js';
 import { ChartContainer } from './ChartContainer.js';
 
 type MappedMarkElement = { name: string; element: BarElement | DonutElement | LineElement | ScatterElement };
 
 export type MarkMouseInputDetail = {
   markName?: string;
+  hoverSignal?: string;
   onMouseOver?: (datum: Datum) => void;
   onMouseOut?: (datum: Datum) => void;
 };
@@ -44,12 +45,14 @@ export default function useMarkMouseInputDetails(children: ChartChildElement[]):
       markElements
         .filter((mark) => {
           const props = mark.element.props;
-          return props.onMouseOver || props.onMouseOut;
+          return getElementDisplayName(mark.element) === Line.displayName || props.onMouseOver || props.onMouseOut;
         })
         .map((mark) => {
           const props = mark.element.props;
           return {
             markName: mark.name,
+            hoverSignal:
+              getElementDisplayName(mark.element) === Line.displayName ? `${mark.name}_hoveredItem` : undefined,
             onMouseOver: props.onMouseOver,
             onMouseOut: props.onMouseOut,
           };
