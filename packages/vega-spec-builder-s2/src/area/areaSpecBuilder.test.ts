@@ -839,10 +839,53 @@ describe('areaSpecBuilder', () => {
     );
   });
 
-  describe('percent stack runtime', () => {
+  describe('stacked area runtime', () => {
     beforeAll(() => {
       Object.entries(getExpressionFunctions()).forEach(([name, fn]) => expressionFunction(name, fn));
       expressionFunction('rscContainerWidth', () => 480);
+    });
+
+    test('offsets stacked ranges by the visible series below and restacks when one is hidden', async () => {
+      const rows = [
+        { x: 1, series: 'A', value: 100, expected: 90, lower: 80, upper: 110 },
+        { x: 1, series: 'B', value: 50, expected: 40, lower: null, upper: 60 },
+        { x: 2, series: 'A', value: 120, expected: 100, lower: 90, upper: 130 },
+        { x: 2, series: 'B', value: 70, expected: 60, lower: 50, upper: 300 },
+      ];
+      const spec = buildSpec({
+        marks: [
+          {
+            markType: 'area',
+            dimension: 'x',
+            scaleType: 'linear',
+            metricRanges: [{ metric: 'expected', metricStart: 'lower', metricEnd: 'upper', scaleAxisToFit: true }],
+          },
+        ],
+        axes: [{ position: 'left' }],
+        legends: [{ position: 'top', isToggleable: true }],
+      });
+      const view = new View(parse(spec), { renderer: 'none' }).insert(TABLE, rows);
+      try {
+        await view.runAsync();
+        const ranges = () =>
+          view
+            .data(FILTERED_TABLE)
+            .map((row) => [row.area0_expectedStacked, row.area0_lowerStacked, row.area0_upperStacked]);
+        expect(ranges()).toEqual([
+          [90, 80, 110],
+          [140, null, 160],
+          [100, 90, 130],
+          [180, 170, 420],
+        ]);
+        expect(view.scale('yLinear').domain().at(-1)).toBeGreaterThanOrEqual(420);
+        await view.signal('hiddenSeries', ['A']).runAsync();
+        expect(ranges()).toEqual([
+          [40, null, 60],
+          [60, 50, 300],
+        ]);
+      } finally {
+        view.finalize();
+      }
     });
 
     test('stacks each dimension value to 1, keeps all-zero stacks finite and restacks hidden series', async () => {

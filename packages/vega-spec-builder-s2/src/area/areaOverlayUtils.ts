@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data, Mark } from 'vega';
+import { Data, FormulaTransform, Mark } from 'vega';
 
 import {
   BACKGROUND_COLOR,
@@ -22,7 +22,7 @@ import {
 import { getColorProductionRule, getSeriesFacet } from '../marks/markUtils.js';
 import { getMetricRangeData, getMetricRanges } from '../metricRange/metricRangeUtils.js';
 import { getLineWidthPixelsFromLineWidth, getStrokeDashFromLineType } from '../specUtils.js';
-import { AreaSpecOptions } from '../types/index.js';
+import { AreaSpecOptions, MetricRangeSpecOptions } from '../types/index.js';
 import { getAreaMark, getAreaOpacity, getAreaYEncoding, getX } from './areaUtils.js';
 
 /** Gets visible-series, confidence-range and static-point datasets for an Area. */
@@ -53,6 +53,42 @@ export const getAreaOverlayData = (options: AreaSpecOptions): Data[] => {
 const getAreaTopMetric = ({ metric, metricEnd, metricStart }: AreaSpecOptions): string =>
   metricStart && metricEnd ? metricEnd : `${metric}1`;
 
+const isStackedArea = ({ metricEnd, metricStart }: AreaSpecOptions): boolean => !(metricStart && metricEnd);
+
+const getStackedRangeField = (name: string, field: string): string => `${name}_${field}Stacked`;
+
+/**
+ * Gets the Area's metric ranges. On a stacked area, range fields point at copies offset by the
+ * series' stack base, so bands sit on their own layer.
+ */
+export const getAreaMetricRanges = (options: AreaSpecOptions): MetricRangeSpecOptions[] => {
+  const ranges = getMetricRanges(options);
+  if (!isStackedArea(options)) return ranges;
+  return ranges.map((range) => ({
+    ...range,
+    metric: getStackedRangeField(options.name, range.metric),
+    metricStart: getStackedRangeField(options.name, range.metricStart),
+    metricEnd: getStackedRangeField(options.name, range.metricEnd),
+  }));
+};
+
+/** Adds each range field to the sum of the visible series stacked below it. */
+export const getAreaMetricRangeStackTransforms = (options: AreaSpecOptions): FormulaTransform[] => {
+  if (!isStackedArea(options)) return [];
+  const base = `datum[${JSON.stringify(`${options.metric}0`)}]`;
+  const fields = new Set(
+    getMetricRanges(options).flatMap(({ metric, metricStart, metricEnd }) => [metric, metricStart, metricEnd])
+  );
+  return [...fields].map((field) => {
+    const value = `datum[${JSON.stringify(field)}]`;
+    return {
+      type: 'formula',
+      expr: `isValid(${value}) && isFinite(${value}) ? ${base} + ${value} : null`,
+      as: getStackedRangeField(options.name, field),
+    };
+  });
+};
+
 /** Gets an expression that keeps rows whose top edge is a finite value inside the plot. */
 export const getAreaTopInPlotExpr = (options: AreaSpecOptions): string => {
   const value = `datum[${JSON.stringify(getAreaTopMetric(options))}]`;
@@ -66,7 +102,7 @@ export const getAreaTopInPlotExpr = (options: AreaSpecOptions): string => {
 export const getAreaOverlayMarks = (options: AreaSpecOptions): Mark[] => {
   const { name, color, colorScheme, dimension, scaleType } = options;
   const marks: Mark[] = [];
-  for (const range of getMetricRanges(options)) {
+  for (const range of getAreaMetricRanges(options)) {
     const source = range.displayOnHover ? `${range.name}_highlightedData` : FILTERED_TABLE;
     const facet = `${range.name}_facet`;
     const fill = range.color

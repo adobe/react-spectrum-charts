@@ -45,7 +45,6 @@ import {
   hasPopover,
   isInteractive,
 } from '../marks/markUtils.js';
-import { getMetricRanges } from '../metricRange/metricRangeUtils.js';
 import { addContinuousDimensionScale, addFieldToFacetScaleDomain, addMetricScale } from '../scale/scaleSpecBuilder.js';
 import { getDualAxisScaleNames } from '../scale/scaleUtils.js';
 import {
@@ -65,7 +64,13 @@ import {
   ScSpec,
   ScaleType,
 } from '../types/index.js';
-import { getAreaOverlayData, getAreaOverlayMarks, getAreaTopInPlotExpr } from './areaOverlayUtils.js';
+import {
+  getAreaMetricRangeStackTransforms,
+  getAreaMetricRanges,
+  getAreaOverlayData,
+  getAreaOverlayMarks,
+  getAreaTopInPlotExpr,
+} from './areaOverlayUtils.js';
 import { getAreaMark, getAreaYEncoding, getX } from './areaUtils.js';
 
 export const addArea = produce<
@@ -178,6 +183,7 @@ export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) =>
             as: field,
           }))
         : []),
+      ...getAreaMetricRangeStackTransforms(areaOptions),
     ];
   }
 
@@ -313,7 +319,7 @@ export const setScales = produce<Scale[], [AreaSpecOptions]>((scales, options) =
     metricEnd = `${metric}1`;
   }
   const metricFields = [metricStart, metricEnd];
-  for (const range of getMetricRanges(options)) {
+  for (const range of getAreaMetricRanges(options)) {
     if (range.scaleAxisToFit) metricFields.push(range.metricStart, range.metricEnd, range.metric);
   }
   addMetricScale(scales, metricFields);

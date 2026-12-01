@@ -154,8 +154,10 @@ Area displays supplied anomaly data, not a statistical anomaly detector.
 
 <AreaConfidencePlayground />
 
-Range values must already use **plotted coordinates**. Normalize them with the same
-transformation as their series, and supply any stacking offsets yourself.
+Range values must already use **plotted coordinates**; normalize them with the same
+transformation as their series. On a stacked area, give each range in the series' own units:
+`Area` adds the total of the visible series stacked below it, so a band sits on its own layer
+and moves when the legend hides a series below it.
 For unstacked anomaly charts, set `metricStart` to a zero-valued field and `metricEnd`
 to the observed value, then provide expected values and confidence bounds in `metricRanges`.
 
