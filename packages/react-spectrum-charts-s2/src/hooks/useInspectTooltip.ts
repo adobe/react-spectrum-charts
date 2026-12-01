@@ -18,7 +18,7 @@ import { TOOLTIP_DELAY } from '@spectrum-charts/core-s2/constants';
 import { toPlainInspectDatum } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { useChartContext } from '../context/RscChartContext.js';
-import { getItemBounds } from '../utils/index.js';
+import { getItemBounds, resolveLineHoverItem } from '../utils/index.js';
 
 /**
  * Builds a stable tooltip handler to pass to embed; setting a tooltip after embed makes Vega rebuild its renderer.
@@ -29,7 +29,6 @@ const useInspectTooltip = (inspectOptions: TooltipOptions): TooltipHandler => {
   const { chartView, setHoveredAxisLabel } = useChartContext();
   const inspectHandler = useMemo(() => new Handler(inspectOptions), [inspectOptions]);
   const latest = useRef({ chartView, inspectHandler, setHoveredAxisLabel });
-  const inspectRequest = useRef(0);
   // delays legend tooltips on hover
   const inspectTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -39,16 +38,18 @@ const useInspectTooltip = (inspectOptions: TooltipOptions): TooltipHandler => {
 
   useEffect(
     () => () => {
-      inspectRequest.current++;
       clearTimeout(inspectTimeout.current);
     },
     []
   );
 
   return useCallback((view, event, item, inspectValue) => {
-    const request = ++inspectRequest.current;
     const { chartView, inspectHandler, setHoveredAxisLabel } = latest.current;
-    const value = toPlainInspectDatum(inspectValue);
+    const selected = chartView.current ? resolveLineHoverItem(chartView.current, event, item) : item;
+    const selectedValue =
+      selected !== item && inspectValue != null ? selected && Reflect.get(selected, 'tooltip') : inspectValue;
+    const value = toPlainInspectDatum(selectedValue);
+    if (selected) item = selected;
     // Cancel delayed tooltips if the mouse moves before the delay is resolved.
     if (inspectTimeout.current) {
       clearTimeout(inspectTimeout.current);
@@ -60,18 +61,7 @@ const useInspectTooltip = (inspectOptions: TooltipOptions): TooltipHandler => {
       return;
     }
     setHoveredAxisLabel(null);
-    if (item && event?.type === 'pointermove' && Reflect.has(item, 'adaptiveHover')) {
-      const currentView = chartView.current;
-      if (!currentView) throw new Error('Adaptive Line inspect requires an active chart view.');
-      // Vega requests the tooltip before processing the pointermove signal.
-      currentView.runAfter(() => {
-        if (request === inspectRequest.current && chartView.current === currentView) {
-          inspectHandler.call(view, event, item, toPlainInspectDatum(Reflect.get(item, 'tooltip')));
-        }
-      }, true);
-      return;
-    }
-    if (event?.type === 'pointermove' && itemIsLegendItem(item) && 'tooltip' in item) {
+    if (item && event?.type === 'pointermove' && itemIsLegendItem(item) && 'tooltip' in item) {
       inspectTimeout.current = setTimeout(() => {
         inspectHandler.call(view, event, item, value);
         inspectTimeout.current = undefined;
