@@ -29,7 +29,7 @@ import {
 } from '@spectrum-charts/core-s2/locales';
 import { ADOBE_CLEAN_FONT } from '@spectrum-charts/core-s2/tokens';
 
-import { getAdaptiveLineHover } from '../line/adaptiveHoverUtils.js';
+import { getLineHoverDatum } from '../line/adaptiveHoverUtils.js';
 import { NumberFormat } from '../types/index.js';
 import { legendSymbolShape } from './legendSymbolShape.js';
 
@@ -59,7 +59,7 @@ export const getExpressionFunctions = (
     getLabelWidth,
     hoverAnimFraction,
     hoverDeemphasisOpacity,
-    rscLineHover: getAdaptiveLineHover,
+    rscLinePoint: getLineHoverDatum,
     hoverFraction,
     inspectDatum,
     isDonutLabelVisible,
