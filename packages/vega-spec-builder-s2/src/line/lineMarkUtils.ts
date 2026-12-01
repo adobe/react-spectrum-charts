@@ -25,7 +25,6 @@ import {
   CHART_SIZE_HOVER_STROKE_WIDTH,
   CHART_SIZE_STROKE_WIDTH,
   COLOR_SCALE,
-  COMPONENT_NAME,
   CONTROLLED_HIGHLIGHTED_SERIES,
   CONTROLLED_HIGHLIGHTED_TABLE,
   DEFAULT_INTERACTION_MODE,
@@ -46,6 +45,8 @@ import { getLineGeometryClip } from '../marks/drawInAnimationUtils.js';
 import {
   getColorProductionRule,
   getColorProductionRuleSignalString,
+  getCursor,
+  getInspectEncoding,
   getItemHoverArea,
   getOpacityProductionRule,
   getSeriesFacet,
@@ -514,25 +515,13 @@ const getInteractiveMarks = (dataSource: string, lineOptions: LineMarkOptions): 
 
 const getVoronoiMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark[] => {
   const { name } = lineOptions;
-  const voronoi = getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`);
-  if (lineOptions.interactionMode === 'adaptive') {
-    voronoi.encode = {
-      ...voronoi.encode,
-      update: {
-        ...voronoi.encode?.update,
-        adaptiveHover: { signal: `${name}_${HOVERED_ITEM}` },
-        tooltip: {
-          signal: `${name}_${HOVERED_ITEM} ? merge(${name}_${HOVERED_ITEM}, {${COMPONENT_NAME}: '${name}'}) : null`,
-        },
-      },
-    };
-  }
+  const adaptive = lineOptions.interactionMode === 'adaptive';
 
   return [
     // points used for the voronoi transform
-    getLinePointsForVoronoi(lineOptions, dataSource),
+    getLinePointsForVoronoi(lineOptions, adaptive ? `${name}_adaptiveBackground` : dataSource, adaptive),
     // voronoi transform used to get nearest point paths
-    voronoi,
+    getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`, adaptive),
   ];
 };
 
@@ -542,7 +531,7 @@ const getVoronoiMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark
  * @param dataSource - the name of the data source that will be used in the voronoi calculation
  * @returns SymbolMark
  */
-const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: string): Mark => {
+const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: string, dimensionOnly = false): Mark => {
   const { dimension, metric, name, pointSize, scaleType } = lineOptions;
 
   return {
@@ -559,12 +548,98 @@ const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: strin
       update: {
         y: getLineYEncoding(lineOptions, metric),
         // matches the highlight point's extent so hovering doesn't change the autosize bounds
-        size: getPointSizeEncoding(pointSize),
-        strokeWidth: { signal: CHART_SIZE_HOVER_STROKE_WIDTH },
+        size: dimensionOnly ? { value: 0 } : getPointSizeEncoding(pointSize),
+        strokeWidth: dimensionOnly ? { value: 0 } : { signal: CHART_SIZE_HOVER_STROKE_WIDTH },
         x: getXProductionRule(scaleType, dimension),
       },
     },
   };
+};
+
+export const getAdaptiveLineHoverMarks = (
+  options: LineMarkOptions,
+  source: string,
+  groupby: string[],
+  eligibleSource: string
+): Mark[] => {
+  const { name, metric, dimension, scaleType, interpolate, chartInspects = [], primarySeries, idKey } = options;
+  const points = `${name}_curvePoints`;
+  const target = `${name}_curveTarget`;
+  const pointSource = `${name}_curvePointData`;
+  const eligible = `indata('${eligibleSource}', ${JSON.stringify(idKey)}, datum[${JSON.stringify(idKey)}])`;
+  const primary = primarySeries !== undefined ? ` && !(${getPrimarySeriesOtherExpr(primarySeries, 'datum')})` : '';
+  const y = getLineYEncoding(options, metric);
+  return [
+    {
+      name: `${name}_curveTargets`,
+      type: 'group',
+      clip: true,
+      ...getSeriesFacet(`${name}_curveFacet`, source, [...new Set([...groupby, SERIES_ID])]),
+      encode: { update: { width: { signal: 'width' }, height: { signal: 'height' } } },
+      data: [
+        {
+          name: pointSource,
+          source: `${name}_curveFacet`,
+          transform: [
+            { type: 'filter', expr: eligible + primary },
+            { type: 'formula', as: 'rscHoverTarget', expr: "'item'" },
+          ],
+        },
+      ],
+      signals: [
+        {
+          name: `${name}_${HOVERED_ITEM}`,
+          push: 'outer',
+          on: [
+            { events: `@${target}:mouseover, @${target}:mousemove`, update: 'rscLinePoint(group(), x())' },
+            { events: `@${target}:mouseout`, update: 'null' },
+          ],
+        },
+      ],
+      marks: [
+        {
+          name: points,
+          role: 'rsc-line-hover-points',
+          type: 'symbol',
+          from: { data: pointSource },
+          interactive: false,
+          encode: {
+            update: {
+              x: getXProductionRule(scaleType, dimension),
+              y,
+              size: { value: 0 },
+              opacity: { value: 0 },
+              tooltip: getInspectEncoding(chartInspects, name, false),
+            },
+          },
+        },
+        {
+          name: target,
+          role: 'rsc-line-hover-curve',
+          type: 'area',
+          from: { data: `${name}_curveFacet` },
+          encode: {
+            update: {
+              x: getXProductionRule(scaleType, dimension),
+              y,
+              y2: y,
+              defined: {
+                signal: `isValid(datum[${JSON.stringify(metric)}]) && isFinite(datum[${JSON.stringify(metric)}])`,
+              },
+              stroke: { signal: `length(data('${pointSource}')) ? 'transparent' : null` },
+              strokeWidth: { value: 8 },
+              strokeCap: { value: 'round' },
+              strokeJoin: { value: 'round' },
+              fill: { value: null },
+              cursor: getCursor(options.chartPopovers ?? [], options.hasOnClick, options.chartActionBars),
+              tooltip: { signal: chartInspects.length > 0 ? 'true' : 'null' },
+              ...(interpolate ? { interpolate: { value: interpolate } } : {}),
+            },
+          },
+        },
+      ],
+    },
+  ];
 };
 
 const getItemHoverMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark[] => {

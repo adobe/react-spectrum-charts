@@ -29,7 +29,7 @@ import {
   numberLocales,
 } from '@spectrum-charts/core-s2/locales';
 
-import { getAdaptiveLineHover } from '../line/adaptiveHoverUtils.js';
+import { getLineHoverDatum } from '../line/adaptiveHoverUtils.js';
 import { NumberFormat } from '../types/index.js';
 import { wrapLabelText } from './legendLayout.js';
 import { legendSymbolShape } from './legendSymbolShape.js';
@@ -62,7 +62,7 @@ export const getExpressionFunctions = (
     getMaxLabelWidth,
     hoverAnimFraction,
     hoverDeemphasisOpacity,
-    rscLineHover: getAdaptiveLineHover,
+    rscLinePoint: getLineHoverDatum,
     hoverFraction,
     inspectDatum,
     isDonutLabelVisible,
