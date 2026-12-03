@@ -1,6 +1,6 @@
 {
   "name": "@spectrum-charts/vega-spec-builder",
-  "version": "1.53.1",
+  "version": "1.53.2",
   "description": "Vega spec builder for spectrum charts",
   "browser": "dist/index.js",
   "main": "dist/index.js",
@@ -28,10 +28,10 @@
     "@spectrum-charts/themes": "^1.53.1",
     "@spectrum-charts/utils": "^1.52.0",
     "immer": "^10.1.1",
-    "vega": "^6.2.0",
-    "venn-helper": "^2.3.6"
+    "vega": "^6.2.0"
   },
   "devDependencies": {
+    "@upsetjs/venn.js": "^2.0.0",
     "ts-loader": "^9.4.2",
     "typescript": "^5.4.5",
     "webpack": "^5.75.0",

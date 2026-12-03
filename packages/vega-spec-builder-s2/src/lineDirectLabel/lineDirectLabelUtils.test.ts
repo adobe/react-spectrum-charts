@@ -147,6 +147,35 @@ describe('field-based direct label rendering', () => {
     }
   });
 
+  test.each(['start', 'end'] as const)(
+    'truncates custom %s labels and their halos like ordinary series labels',
+    async (position) => {
+      const label = 'A very long synthetic series name '.repeat(12);
+      const data = [
+        { x: 2, value: 10, series: label, label },
+        { x: 8, value: 10, series: label, label },
+        { x: 0, value: 20, series: 'B', label: 'B' },
+        { x: 10, value: 20, series: 'B', label: 'B' },
+      ];
+      const custom = await draw(data, { position, prefix: 'Total' });
+      const ordinary = await draw(data, { position, prefix: 'Total', textKey: undefined, value: 'series' });
+      try {
+        const customSvg = new DOMParser().parseFromString(await custom.toSVG(), 'image/svg+xml');
+        const ordinarySvg = new DOMParser().parseFromString(await ordinary.toSVG(), 'image/svg+xml');
+        const text = (svg: Document, selector: string) =>
+          Array.from(svg.querySelectorAll(selector), (element) => element.textContent);
+        const labels = text(customSvg, '.line0DirectLabel0 text');
+        expect(labels).toEqual(text(ordinarySvg, '.line0DirectLabel0 text'));
+        expect(labels).toEqual(text(customSvg, '.line0DirectLabel0_bg text'));
+        expect(labels.some((value) => value?.endsWith('\u2026'))).toBe(true);
+        expect(custom.data('line0DirectLabel0_data').some((datum) => datum.directLabel_text === label)).toBe(true);
+      } finally {
+        custom.finalize();
+        ordinary.finalize();
+      }
+    }
+  );
+
   test.each([undefined, '', 42])(
     'omits missing/invalid endpoint text (%s) instead of relabeling an earlier value',
     async (label) => {
@@ -156,6 +185,24 @@ describe('field-based direct label rendering', () => {
       ]);
       try {
         expect(view.data('line0DirectLabel0_data')).toEqual([]);
+      } finally {
+        view.finalize();
+      }
+    }
+  );
+
+  test.each(['start', 'end'] as const)(
+    'preserves ordinary untruncated %s labels when the endpoint is at the plot edge',
+    async (position) => {
+      const label = 'A very long synthetic series name '.repeat(12).trim();
+      const view = await draw(
+        [0, 10].map((x) => ({ x, value: 10, series: 'A', label })),
+        { position }
+      );
+      try {
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        expect(svg.querySelector('.line0DirectLabel0 text')?.textContent).toBe(label);
+        expect(svg.querySelector('.line0DirectLabel0_bg text')?.textContent).toBe(label);
       } finally {
         view.finalize();
       }
@@ -208,7 +255,13 @@ describe('field-based direct label rendering', () => {
   });
 
   test('updates text in place and constrains narrow-chart text without invalid SVG geometry', async () => {
-    const view = await draw([{ x: 1, value: 10, series: 'A', label: 'Old' }]);
+    const view = await draw(
+      [
+        { x: 1, value: 10, series: 'A', label: 'Old' },
+        { x: 2, value: 20, series: 'B', label: 'B' },
+      ],
+      { excludeSeries: ['B'] }
+    );
     try {
       await view.change(TABLE, changeset().modify(view.data(TABLE)[0], 'label', 'New')).runAsync();
       await view.width(140).resize().runAsync();
@@ -505,6 +558,22 @@ describe('getLineDirectLabelData', () => {
 });
 
 describe('getLineDirectLabelMarks', () => {
+  test.each(['start', 'end'] as const)(
+    'preserves the endpoint-based limit for custom %s labels, halos, and highlighted overlays',
+    (position) => {
+      const options = { ...defaultLabelSpecOptions, position, textKey: 'label' };
+      const signal =
+        position === 'start' ? 'scale(\'xTime\', datum["datetime0"])' : 'width - scale(\'xTime\', datum["datetime0"])';
+      const marks = [
+        ...getLineDirectLabelMarks('line0', options, defaultLineOptions, 'gray-50', 'light'),
+        ...getLineDirectLabelMarks('line0', options, defaultLineOptions, 'gray-50', 'light', { value: 1 }),
+      ];
+      for (const mark of marks) {
+        expect(mark.encode?.update).toHaveProperty('limit', { signal });
+      }
+    }
+  );
+
   test('returns two marks (background halo + foreground)', () => {
     const marks = getLineDirectLabelMarks('line0', defaultLabelSpecOptions, defaultLineOptions, 'gray-50', 'light');
     expect(marks).toHaveLength(2);
