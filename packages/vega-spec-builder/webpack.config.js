@@ -43,7 +43,8 @@ module.exports = {
   },
 
   externals: [
-    nodeExternals(),
+    // bundled because its package has no working CommonJS entry
+    nodeExternals({ allowlist: ['@upsetjs/venn.js'] }),
     {
       '@spectrum-charts/constants': '@spectrum-charts/constants',
       '@spectrum-charts/utils': '@spectrum-charts/utils',

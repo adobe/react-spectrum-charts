@@ -110,6 +110,7 @@ import {
   getValidMetricFilter,
 } from './lineDataUtils.js';
 import {
+  getAdaptiveLineHoverMarks,
   getHighlightedSeriesOpacityRules,
   getLineGradientMark,
   getLineHighlightOverlayGroup,
@@ -386,6 +387,18 @@ const addLineHoverData = (data: Data[], options: LineSpecOptions): void => {
     if (options.hasFixedMetricAxis) {
       data.push(getInBoundsHoverData(options, `${FILTERED_TABLE}ForInspect`));
     }
+    if (options.interactionMode === 'adaptive') {
+      data.push({
+        name: `${name}_adaptiveBackground`,
+        source: getLineHoverDataSource(options),
+        transform: [
+          ...(options.primarySeries !== undefined
+            ? [{ type: 'filter' as const, expr: `!(${getPrimarySeriesOtherExpr(options.primarySeries, 'datum')})` }]
+            : []),
+          { type: 'formula', as: 'rscHoverTarget', expr: "'dimension'" },
+        ],
+      });
+    }
   }
   if (showHoverLabel) {
     data.push(getHoverLabelData(options));
@@ -514,6 +527,9 @@ export const addLineMarks = produce<Mark[], [LineSpecOptions]>((marks, options) 
   addLineHighlightOverlayMarks(marks, options, markOptions, facetData, facetGroupby, labelSpecOpts);
   // hover marks are last so hollow points and interaction marks always render above everything
   marks.push(...getLineHoverMarks(markOptions, getLineHoverDataSource(options), undefined, isInteractive(options)));
+  if (options.interactionMode === 'adaptive' && isInteractive(options)) {
+    marks.push(...getAdaptiveLineHoverMarks(markOptions, facetData, facetGroupby, getLineHoverDataSource(options)));
+  }
   // forecast labels are drawn last so they appear on top of other marks
   addLineForecastLabelMarks(marks, forecasts, options);
 });

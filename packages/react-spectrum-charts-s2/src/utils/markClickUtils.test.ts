@@ -24,6 +24,7 @@ import {
   getOnAxisLabelClickCallback,
   getOnChartMarkContextMenuCallback,
   getOnMarkClickCallback,
+  getOnMarkHoverSignalCallback,
   getOnMouseInputCallback,
   handleLegendItemClick,
   handleLegendItemMouseInput,
@@ -412,6 +413,96 @@ describe('getOnChartMarkContextMenuCallback()', () => {
       date: 1000,
       value: 42,
     });
+  });
+
+  test('uses the resolved native point for context actions', () => {
+    const onContextMenu = jest.fn();
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
+    const selected = { id: 'selected-series-point', date: 2000, value: 80, rscHoverTarget: 'item' };
+    const item = { ...lineMarkItem, datum: selected };
+    callback(fakeContextMenuEvent, item);
+    expect(onContextMenu).toHaveBeenCalledWith(expect.anything(), selected);
+  });
+
+  test.each(['item', 'dimension'] as const)('filters native adaptive context actions in %s mode', (contextMenuMode) => {
+    const onContextMenu = jest.fn();
+    const callback = getOnChartMarkContextMenuCallback(chartView, [
+      { markName: 'line0', contextMenuMode, onContextMenu },
+    ]);
+    for (const rscHoverTarget of ['item', 'dimension']) {
+      callback(fakeContextMenuEvent, { ...lineMarkItem, datum: { id: rscHoverTarget, rscHoverTarget } });
+    }
+    expect(onContextMenu).toHaveBeenCalledTimes(1);
+    expect(onContextMenu).toHaveBeenCalledWith(expect.anything(), {
+      id: contextMenuMode,
+      rscHoverTarget: contextMenuMode,
+    });
+  });
+
+  test('anchors a curve popover to the selected native point', () => {
+    const selected = {
+      id: 'selected-series-point',
+      date: 2000,
+      value: 80,
+      rscHoverTarget: 'item',
+    };
+    const args = {
+      ...defaultMarkClickArgs,
+      selectedData: { current: null },
+      selectedDataBounds: { current: undefined },
+    };
+    const callback = getOnMarkClickCallback({ ...args, markHasPopover: true });
+    const item = { ...lineMarkItem, datum: selected, bounds: { x1: 120, y1: 80, x2: 120, y2: 80 } };
+    callback(new MouseEvent('click'), item);
+    expect(args.selectedData.current).toMatchObject(selected);
+    expect(args.selectedDataBounds.current).toEqual({ x1: 120, x2: 120, y1: 80, y2: 80 });
+  });
+
+  test('follows Vega point-signal changes without duplicate enters', () => {
+    const onMouseOver = jest.fn();
+    const onMouseOut = jest.fn();
+    const callback = getOnMarkHoverSignalCallback(() => ({ markName: 'line0', onMouseOver, onMouseOut }));
+    const first = { rscMarkId: 1, rscSeriesId: 'a', id: 'a' };
+    const next = { rscMarkId: 2, rscSeriesId: 'b', id: 'b' };
+    callback('line0_hoveredItem', first);
+    callback('line0_hoveredItem', { ...first, rscHoverTarget: 'dimension' });
+    callback('line0_hoveredItem', next);
+    callback('line0_hoveredItem', null);
+    expect(onMouseOver.mock.calls).toEqual([[first], [next]]);
+    expect(onMouseOut.mock.calls).toEqual([[first], [next]]);
+  });
+
+  test('clears point callback state on exit and allows re-entering the same point', () => {
+    const onMouseOver = jest.fn();
+    const onMouseOut = jest.fn();
+    const callback = getOnMarkHoverSignalCallback(() => ({ markName: 'line0', onMouseOver, onMouseOut }));
+    const selected = { rscMarkId: 1, rscSeriesId: 'a' };
+    callback('line0_hoveredItem', null);
+    callback('line0_hoveredItem', selected);
+    callback('line0_hoveredItem', null);
+    callback('line0_hoveredItem', selected);
+    expect(onMouseOver.mock.calls).toEqual([[selected], [selected]]);
+    expect(onMouseOut.mock.calls).toEqual([[selected]]);
+  });
+
+  test('reads the latest point callbacks and tolerates unconfigured callbacks', () => {
+    const selected = { rscMarkId: 1, rscSeriesId: 'a' };
+    const onMouseOver = jest.fn();
+    const detail: { current?: { onMouseOver?: typeof onMouseOver } } = {};
+    const callback = getOnMarkHoverSignalCallback(() => detail.current);
+    callback('line0_hoveredItem', selected);
+    callback('line0_hoveredItem', null);
+    detail.current = { onMouseOver };
+    callback('line0_hoveredItem', selected);
+    expect(onMouseOver).toHaveBeenCalledWith(selected);
+  });
+
+  test('ignores non-adaptive mousemove and empty items without firing callbacks', () => {
+    const onMouseOver = jest.fn();
+    const callback = getOnMouseInputCallback(undefined, [{ markName: 'line0', onMouseOver }]);
+    callback(new MouseEvent('mousemove'), lineMarkItem);
+    callback(new MouseEvent('mouseover'), null);
+    expect(onMouseOver).not.toHaveBeenCalled();
   });
 
   test('should not call onContextMenu when event type is click', () => {
