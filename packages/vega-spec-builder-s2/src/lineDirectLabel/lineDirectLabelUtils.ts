@@ -167,7 +167,7 @@ export const getLineDirectLabelMarks = (
   const baseUpdate = {
     text: { signal: textExpr },
     limit: {
-      signal: labelOptions.textKey !== undefined ? 'width' : positionLimitSignal,
+      signal: positionLimitSignal,
     },
     x: isStart ? ({ value: 0 } as const) : { signal: 'width' },
     y: {
