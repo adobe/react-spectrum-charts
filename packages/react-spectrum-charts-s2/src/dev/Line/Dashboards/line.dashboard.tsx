@@ -964,6 +964,26 @@ const childVariations: Variation[] = [
     ),
   },
   {
+    id: 'direct-label-custom-truncation',
+    title: 'Custom labels at inset endpoints',
+    description: 'Custom start and end labels truncate to the space between the endpoint and plot edge.',
+    dataset: 'standard',
+    coverage: ['LineDirectLabel.textKey=displayValue', 'LineDirectLabel.position=start/end'],
+    render: () => (
+      <LineVariationChart
+        data={standardLineData
+          .filter((datum) => datum.series !== standardLineData[0].series || (datum.index > 2 && datum.index < 12))
+          .map((datum) => ({
+            ...datum,
+            displayValue: `${datum.series}: revenue across all subscription plans`,
+          }))}
+      >
+        <LineDirectLabel position="start" textKey="displayValue" />
+        <LineDirectLabel textKey="displayValue" />
+      </LineVariationChart>
+    ),
+  },
+  {
     id: 'direct-label-average-format',
     title: 'Formatted average labels',
     description: 'Average value with a d3 format, prefix and larger font; the first series is excluded.',
@@ -1483,9 +1503,9 @@ const lineDirectLabelCoverage: PropCoverage<LineDirectLabelProps> = {
   excludeSeries: ['direct-label-average-format'],
   fontSize: ['direct-label-average-format'],
   format: ['direct-label-average-format', 'locale'],
-  position: ['direct-label-defaults', 'direct-label-series-start'],
+  position: ['direct-label-defaults', 'direct-label-series-start', 'direct-label-custom-truncation'],
   prefix: ['direct-label-average-format'],
-  textKey: { skip: 'Covered by the FormattedText direct-label story' },
+  textKey: ['direct-label-custom-truncation'],
   value: ['direct-label-defaults', 'direct-label-series-start', 'direct-label-average-format'],
 };
 
