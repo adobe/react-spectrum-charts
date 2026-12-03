@@ -79,7 +79,12 @@ from the checkout being captured. Existing `yarn test:browser` coverage is uncha
 
 - A push to `main` (and a weekly run, so the artifact never expires) records every baseline
   and uploads them as the `visual-baselines` artifact, kept for 90 days.
-- A pull request downloads the latest successful `main` artifact and compares. On failure it
+- A pull request only screenshots the charts its changed files can affect, chosen by
+  `src/dev/VisualTests/visualOwners.ts` (e.g. a `line/` change runs line and combo). Shared or
+  unrecognized S2 files run every chart; files that can't change an S2 render (S1 packages,
+  docs, tests, stories) run none, and then install, build and compare are skipped. Add the
+  `visual-all` label to run every chart. Locally, `VISUAL_CHARTS=line,combo` does the same.
+- The selected charts are compared with the latest successful `main` artifact. On failure it
   uploads `visual-differences`: everything in `test-results/visual-diffs/`. It also uploads each
   comparison image as its own unzipped artifact (the first 30) and posts one PR comment linking
   them, updated on every run and marked as passing once the screenshots match again. The links
@@ -104,7 +109,8 @@ Everything for one chart type lives in its own folder, `src/dev/VisualTests/char
 Shared pieces sit beside the folder: `visualSizes.ts` (size tiers), `visualCases.ts`
 (scenarios and the case list) and `VisualTests.story.tsx` (data, hover probes and the
 `<Chart>` wrapper). Adding a chart means adding its two files and registering them in
-`charts/index.ts` and `charts/marks.tsx`; the runner does not change.
+`charts/index.ts` and `charts/marks.tsx`, and mapping its source folders in `visualOwners.ts`;
+the runner does not change.
 
 The runner, config and workflow do not depend on Vega or React; another repository needs only
 a fixture page that renders a case from URL args and reports `data-ready`, `data-input`

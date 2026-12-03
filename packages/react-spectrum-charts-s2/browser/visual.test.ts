@@ -20,7 +20,9 @@ import { STAGE_MARGIN } from '../src/dev/VisualTests/visualSizes.js';
 
 const storyId = 'react-spectrum-charts-2-lab-visual-tests--default';
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const cases = fixedCases();
+// VISUAL_CHARTS limits the run to a comma-separated list of chart kinds; unset or 'all' runs every chart
+const charts = process.env.VISUAL_CHARTS?.split(',').filter(Boolean);
+const cases = fixedCases().filter(({ kind }) => !charts || charts.includes('all') || charts.includes(kind));
 
 type Box = { x: number; y: number; width: number; height: number };
 

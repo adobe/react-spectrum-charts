@@ -33,6 +33,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          # a PR checks out its merge commit, so HEAD^1 is the base it merges into
+          fetch-depth: 2
 
       - name: Trust the workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -43,15 +46,36 @@ jobs:
           node-version: '22'
           cache: 'yarn'
 
+      - name: Select charts
+        id: select
+        # PRs only screenshot the charts their changed files can affect; the visual-all label runs every chart
+        env:
+          RUN_ALL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'visual-all') }}
+        run: |
+          if [ "$RUN_ALL" = true ]; then charts=all
+          else
+            charts=$(git diff --name-only HEAD^1 HEAD | node --experimental-strip-types --no-warnings --input-type=module -e "
+              import { readFileSync } from 'node:fs';
+              import { selectCharts } from './packages/react-spectrum-charts-s2/src/dev/VisualTests/visualOwners.ts';
+              const charts = selectCharts(readFileSync(0, 'utf8').split('\\n').filter(Boolean));
+              console.log(charts === 'all' ? 'all' : charts.join(','));
+            ")
+          fi
+          echo "Charts: ${charts:-none}"
+          echo "charts=$charts" >> "$GITHUB_OUTPUT"
+          echo "VISUAL_CHARTS=$charts" >> "$GITHUB_ENV"
+
       - name: Install Dependencies 📦
+        if: ${{ steps.select.outputs.charts != '' }}
         run: yarn install --frozen-lockfile
 
       - name: Build S2 Packages
+        if: ${{ steps.select.outputs.charts != '' }}
         run: yarn build:s2
 
       - name: Find the latest main baselines
         id: baseline
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -67,7 +91,7 @@ jobs:
             else core.setOutput('run-id', data.workflow_runs[0].id);
 
       - name: Download baselines
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
         uses: actions/download-artifact@v4
         with:
           name: visual-baselines
@@ -77,7 +101,7 @@ jobs:
 
       - name: Compare screenshots 📸
         id: compare
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
         # a maintainer adds the label once the uploaded diffs are confirmed as intended changes
         continue-on-error: ${{ contains(github.event.pull_request.labels.*.name, 'visual-change') }}
         run: yarn test:visual --reporter=line
@@ -115,13 +139,14 @@ jobs:
 
       - name: Comment on the PR
         # fork PRs get a read-only token, so they only get the artifacts
-        if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["success","failure"]'), steps.compare.outcome) }}
+        if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["success","failure"]'), steps.compare.outcome) || steps.select.outputs.charts == '') }}
         continue-on-error: true
         uses: actions/github-script@v7
         env:
           FAILED: ${{ steps.compare.outcome == 'failure' }}
           DIFFERENCES_URL: ${{ steps.differences.outputs.artifact-url }}
           BASELINE_RUN: ${{ steps.baseline.outputs.run-id }}
+          CHARTS: ${{ steps.select.outputs.charts }}
         with:
           script: |
             const { readFile } = require('node:fs/promises');
@@ -171,7 +196,11 @@ jobs:
                 ...rows,
               ].join('\n');
             } else if (existing) {
-              body = `${marker}\n### 📸 Visual differences\n✅ All screenshots match \`main\` as of ${sha}.`;
+              const charts = process.env.CHARTS === 'all' ? 'every chart' : process.env.CHARTS.split(',').join(', ');
+              const result = process.env.CHARTS
+                ? `✅ All screenshots match \`main\` as of ${sha} (checked ${charts}).`
+                : `⏭️ No S2 chart changes as of ${sha}, so screenshots were skipped.`;
+              body = `${marker}\n### 📸 Visual differences\n${result}`;
             } else return;
             if (existing) await github.rest.issues.updateComment({ ...issue, comment_id: existing.id, body });
             else await github.rest.issues.createComment({ ...issue, body });
