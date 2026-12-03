@@ -616,7 +616,7 @@ const ref = useRef<ChartHandle>(null);
 
 # Line
 
-`onMouseOver` and `onMouseOut` receive the original point datum when the pointer enters or leaves a point's interaction region, using the configured nearest/item interaction mode. They work without a tooltip or click handler. These callbacks are separate from `ChartInspect` rendering; clear external highlights when the chart is replaced or unmounted as well as on pointer leave.
+`onMouseOver` and `onMouseOut` receive the original point datum when the pointer enters or leaves a point's interaction region, using the configured interaction mode. They work without a tooltip or click handler. These callbacks are separate from `ChartInspect` rendering; clear external highlights when the chart is replaced or unmounted as well as on pointer leave.
 
 **Stage:** Alpha
 
@@ -1075,6 +1075,7 @@ The interactive example has these controls. The code above uses the shown values
 Lines respond to the pointer when they have `ChartInspect`, `ChartPopover`, `ChartActionBar`, `onClick`, or `onContextMenu`. Hovering fades the other series, rings the hovered point, and shows its value next to it.
 
 -   `interactionMode="nearest"` (the default) picks the point closest to the pointer anywhere in the plot. `item` picks a point only when the pointer is over it.
+-   `interactionMode="adaptive"` picks one series within 4px of its rendered curve, including between data points, and otherwise picks all series at the nearest date. Inspection receives `rscHoverTarget: 'item'` or `'dimension'` respectively. Curve inspection and actions use that series' nearest eligible point as their anchor.
 -   `dimensionHover` highlights every series at the hovered x value and labels each of them.
 -   `showHoverLabel={false}` hides the value label. `ChartInspect` always hides it, since the inspect dialog shows the value. Set `hoverLabelKey` to show another field, such as a pre-formatted string.
 
@@ -1555,7 +1556,7 @@ Set `animationTypes={['hover']}` to turn off draw-in only, or `animations={false
 | `dualMetricAxis` — Enables dual metric axis mode where the last series uses a secondary axis with independent scale | `boolean` | – |
 | `gradient` — Fills the area under the line with its color, fading to transparent. Use on charts with a single line. | `boolean` | – |
 | `hoverLabelKey` — Data field key to display in the hover value label. Defaults to the `metric` field. Use this to show a pre-formatted or alternate field (e.g. `'displayValue'`) instead of the raw metric. | `string` | – |
-| `interactionMode` — `'nearest'` uses the closest point; `'item'` only a point under the pointer. `'adaptive'` picks a series within 4px of its rendered curve, otherwise all series at the nearest date. Adaptive inspect data includes `rscHoverTarget: 'item' \| 'dimension'`. | `"dimension" \| "item" \| "nearest"` | `'nearest'` |
+| `interactionMode` — `'nearest'` uses the closest point; `'item'` only a point under the pointer. `'adaptive'` picks a series within 4px of its rendered curve, otherwise all series at the nearest date. Adaptive inspect data includes `rscHoverTarget: 'item' \| 'dimension'`. | `"dimension" \| "item" \| "nearest" \| "adaptive"` | `'nearest'` |
 | `interpolate` — Sets the interpolation method for the line. `basis` doesn't pass through the data, so it draws no points. | `InterpolationType` | – |
 | `isMethodLast` — With `isSparkline`, draws a static point on the last row of the chart data. | `boolean` | – |
 | `isSparkline` — Renders the line as a sparkline. With `isMethodLast`, draws a static point on the last data point. | `boolean` | – |
