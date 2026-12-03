@@ -22,7 +22,9 @@ import {
   getOnChartMarkClickCallback,
   getOnChartMarkContextMenuCallback,
   getOnMarkClickCallback,
+  getOnMarkHoverSignalCallback,
   getOnMouseInputCallback,
+  resolveLineHoverItem,
   setSelectedSignals,
 } from '../utils/index.js';
 import useActionBars from './useActionBars.js';
@@ -65,6 +67,10 @@ const useNewChartView = (
     }),
     [actionBars, markClickDetails, popovers]
   );
+  const onMouseInput = useMemo(
+    () => getOnMouseInputCallback(legendProps.onMouseOver, markMouseInputDetails, legendProps.onMouseOut),
+    [legendProps.onMouseOver, legendProps.onMouseOut, markMouseInputDetails]
+  );
 
   const latestInputs = {
     idKey,
@@ -72,6 +78,7 @@ const useNewChartView = (
     markClickDetails,
     axisLabelOnClickDetails,
     markMouseInputDetails,
+    onMouseInput,
     ...derived,
   };
   const latest = useRef(latestInputs);
@@ -127,38 +134,52 @@ const useNewChartView = (
 
       view.addEventListener('click', (event: ScenegraphEvent, item: ActionItem) => {
         if (hasLegendOrMarkActions()) {
-          getOnMarkClickCallback(getMarkClickArgs('click'))(event, item);
+          getOnMarkClickCallback(getMarkClickArgs('click'))(event, resolveLineHoverItem(view, event, item));
         }
       });
       view.addEventListener('contextmenu', (event: ScenegraphEvent, item: ActionItem) => {
         if (hasLegendOrMarkActions() && latest.current.hasRightClickPopover) {
-          getOnMarkClickCallback(getMarkClickArgs('contextmenu'))(event, item);
+          getOnMarkClickCallback(getMarkClickArgs('contextmenu'))(event, resolveLineHoverItem(view, event, item));
         }
       });
       view.addEventListener('contextmenu', (event: ScenegraphEvent, item: ActionItem) => {
         const { hasMarkContextMenu, markClickDetails } = latest.current;
         if (hasMarkContextMenu) {
-          getOnChartMarkContextMenuCallback(chartView, markClickDetails)(event, item);
+          getOnChartMarkContextMenuCallback(chartView, markClickDetails)(
+            event,
+            resolveLineHoverItem(view, event, item)
+          );
         }
       });
       view.addEventListener('click', (event: ScenegraphEvent, item: ActionItem) =>
-        getOnChartMarkClickCallback(chartView, latest.current.markClickDetails)(event, item)
+        getOnChartMarkClickCallback(chartView, latest.current.markClickDetails)(
+          event,
+          resolveLineHoverItem(view, event, item)
+        )
       );
       view.addEventListener('click', (event: ScenegraphEvent, item: ActionItem) =>
         getOnAxisLabelClickCallback(latest.current.axisLabelOnClickDetails)(event, item)
       );
       view.addEventListener('mouseover', (event: ScenegraphEvent, item: ActionItem) =>
-        getOnMouseInputCallback(latest.current.legendProps.onMouseOver, latest.current.markMouseInputDetails)(
-          event,
-          item
-        )
+        latest.current.onMouseInput(event, item)
       );
       view.addEventListener('mouseout', (event: ScenegraphEvent, item: ActionItem) =>
-        getOnMouseInputCallback(latest.current.legendProps.onMouseOut, latest.current.markMouseInputDetails)(
-          event,
-          item
-        )
+        latest.current.onMouseInput(event, item)
       );
+      const lineDetails = latest.current.markMouseInputDetails.filter((detail) => detail.hoverSignal);
+      if (lineDetails.length) {
+        const signals = view.getState({ signals: () => true, data: () => false }).signals ?? {};
+        for (const { markName, hoverSignal } of lineDetails) {
+          if (hoverSignal && Object.hasOwn(signals, hoverSignal)) {
+            view.addSignalListener(
+              hoverSignal,
+              getOnMarkHoverSignalCallback(() =>
+                latest.current.markMouseInputDetails.find((detail) => detail.markName === markName)
+              )
+            );
+          }
+        }
+      }
     },
     [chartId, chartView, selectedData, selectedDataBounds, selectedDataName]
   );
