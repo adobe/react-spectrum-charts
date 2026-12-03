@@ -11,77 +11,67 @@
  */
 import { BaseLegendLayout, Config } from 'vega';
 
-import {
-  DEFAULT_BACKGROUND_COLOR,
-  DEFAULT_FONT_COLOR,
-  DEFAULT_FONT_SIZE,
-  DEFAULT_LEGEND_COLUMN_PADDING,
-  DEFAULT_LEGEND_LABEL_LIMIT,
-  DEFAULT_LEGEND_SYMBOL_SIZE,
-  DEFAULT_SYMBOL_SIZE,
-  DEFAULT_SYMBOL_STROKE_WIDTH,
-  ROUNDED_SQUARE_PATH,
-} from '../constants/index.js';
+import { DEFAULT_BACKGROUND_COLOR, ROUNDED_SQUARE_PATH } from '../constants/index.js';
 
 import { categorical16 } from './categoricalColorPalette.js';
+import {
+  S2_AXIS_TOKENS,
+  S2_COLOR_TOKENS,
+  S2_FOUNDATION_TOKENS,
+  S2_LEGEND_TOKENS,
+  S2_MARK_DEFAULT_TOKENS,
+  S2_TITLE_TOKENS,
+} from './designTokens.js';
 import { divergentOrangeYellowSeafoam15 } from './divergingColorPalette.js';
 import { sequentialViridis16 } from './sequentialColorPalette.js';
-import { spectrum2Colors } from './spectrum2Colors.js';
-import { ADOBE_CLEAN_FONT } from './fonts.js';
 import { getS2ColorValue } from './utils.js';
 
 export function getSpectrum2VegaConfig(colorScheme: 'light' | 'dark'): Config {
-  const FONT_COLOR = getS2ColorValue(DEFAULT_FONT_COLOR, colorScheme);
-  const {
-    'blue-400': blue400,
-    'gray-300': gray300,
-    'gray-700': gray700,
-    'gray-800': gray800,
-  } = spectrum2Colors[colorScheme];
+  const color = (token: string) => getS2ColorValue(token, colorScheme);
+  const { fontFamily, fontSize } = S2_FOUNDATION_TOKENS;
+  const FONT_COLOR = color(S2_FOUNDATION_TOKENS.fontColor);
   const horizontalLegendLayout: BaseLegendLayout = {
     anchor: 'start',
     direction: 'horizontal',
     center: true,
-    offset: 24,
     bounds: 'full',
-    margin: 48,
+    ...S2_LEGEND_TOKENS.horizontalLayout,
   };
   const verticalLegendLayout: BaseLegendLayout = {
     anchor: 'middle',
     direction: 'vertical',
     center: false,
-    offset: 24,
     bounds: 'full',
-    margin: 24,
+    ...S2_LEGEND_TOKENS.verticalLayout,
   };
 
-  const defaultColor = spectrum2Colors[colorScheme]['categorical-100'];
+  const defaultColor = color(S2_COLOR_TOKENS.defaultMark);
 
   return {
     axis: {
       bandPosition: 0.5,
       domain: false,
-      domainWidth: 1,
-      domainColor: gray800,
-      gridColor: gray300,
-      labelFont: ADOBE_CLEAN_FONT,
-      labelFontSize: DEFAULT_FONT_SIZE,
-      labelFontWeight: 'normal',
-      labelPadding: 8,
+      domainWidth: S2_AXIS_TOKENS.domainWidth,
+      domainColor: color(S2_COLOR_TOKENS.axisDomain),
+      gridColor: color(S2_COLOR_TOKENS.axisGrid),
+      labelFont: fontFamily,
+      labelFontSize: S2_AXIS_TOKENS.labelFontSize,
+      labelFontWeight: S2_AXIS_TOKENS.labelFontWeight,
+      labelPadding: S2_AXIS_TOKENS.labelPadding,
       labelOverlap: true,
-      labelColor: gray700,
+      labelColor: color(S2_COLOR_TOKENS.axisLabel),
       ticks: false,
-      tickColor: gray300,
+      tickColor: color(S2_COLOR_TOKENS.axisTick),
       tickRound: true,
-      tickSize: 8,
+      tickSize: S2_AXIS_TOKENS.tickSize,
       tickCap: 'round',
-      tickWidth: 1,
+      tickWidth: S2_AXIS_TOKENS.tickWidth,
       titleAnchor: 'middle',
-      titleColor: gray700,
-      titleFont: ADOBE_CLEAN_FONT,
-      titleFontSize: DEFAULT_FONT_SIZE,
-      titleFontWeight: 'normal',
-      titlePadding: 16,
+      titleColor: color(S2_COLOR_TOKENS.axisTitle),
+      titleFont: fontFamily,
+      titleFontSize: S2_AXIS_TOKENS.titleFontSize,
+      titleFontWeight: S2_AXIS_TOKENS.titleFontWeight,
+      titlePadding: S2_AXIS_TOKENS.titlePadding,
     },
     range: {
       category: categorical16,
@@ -91,68 +81,68 @@ export function getSpectrum2VegaConfig(colorScheme: 'light' | 'dark'): Config {
     },
     background: DEFAULT_BACKGROUND_COLOR,
     legend: {
-      columnPadding: DEFAULT_LEGEND_COLUMN_PADDING,
-      labelColor: FONT_COLOR,
-      padding: 8,
-      labelFont: ADOBE_CLEAN_FONT,
-      labelFontSize: DEFAULT_FONT_SIZE,
-      labelFontWeight: 'normal',
-      labelLimit: DEFAULT_LEGEND_LABEL_LIMIT,
+      columnPadding: S2_LEGEND_TOKENS.columnPadding,
+      labelColor: color(S2_COLOR_TOKENS.legendLabel),
+      padding: S2_LEGEND_TOKENS.padding,
+      labelFont: fontFamily,
+      labelFontSize: S2_LEGEND_TOKENS.labelFontSize,
+      labelFontWeight: S2_LEGEND_TOKENS.labelFontWeight,
+      labelLimit: S2_LEGEND_TOKENS.labelLimit,
       layout: {
         bottom: horizontalLegendLayout,
         top: horizontalLegendLayout,
         left: verticalLegendLayout,
         right: verticalLegendLayout,
       },
-      rowPadding: 8,
-      symbolSize: DEFAULT_LEGEND_SYMBOL_SIZE,
+      rowPadding: S2_LEGEND_TOKENS.rowPadding,
+      symbolSize: S2_LEGEND_TOKENS.symbolSize,
       symbolType: ROUNDED_SQUARE_PATH,
-      symbolStrokeColor: gray700,
-      titleColor: FONT_COLOR,
-      titleFont: ADOBE_CLEAN_FONT,
-      titleFontSize: DEFAULT_FONT_SIZE,
-      titlePadding: 8,
+      symbolStrokeColor: color(S2_COLOR_TOKENS.legendSymbolStroke),
+      titleColor: color(S2_COLOR_TOKENS.legendTitle),
+      titleFont: fontFamily,
+      titleFontSize: S2_LEGEND_TOKENS.titleFontSize,
+      titlePadding: S2_LEGEND_TOKENS.titlePadding,
     },
     arc: {
       fill: defaultColor,
     },
     area: {
       fill: defaultColor,
-      opacity: 0.8,
+      opacity: S2_MARK_DEFAULT_TOKENS.areaOpacity,
     },
     line: {
-      strokeWidth: 2.5,
+      strokeWidth: S2_MARK_DEFAULT_TOKENS.lineStrokeWidth,
       stroke: defaultColor,
     },
     path: {
       stroke: defaultColor,
     },
     rect: {
-      strokeWidth: 0,
-      stroke: blue400,
+      strokeWidth: S2_MARK_DEFAULT_TOKENS.rectStrokeWidth,
+      stroke: color(S2_COLOR_TOKENS.rectStroke),
       fill: defaultColor,
     },
     rule: {
-      stroke: gray800,
-      strokeWidth: 1,
+      stroke: color(S2_COLOR_TOKENS.rule),
+      strokeWidth: S2_MARK_DEFAULT_TOKENS.ruleStrokeWidth,
     },
     shape: {
       stroke: defaultColor,
     },
     symbol: {
-      strokeWidth: DEFAULT_SYMBOL_STROKE_WIDTH,
-      size: DEFAULT_SYMBOL_SIZE,
+      strokeWidth: S2_MARK_DEFAULT_TOKENS.symbolStrokeWidth,
+      size: S2_MARK_DEFAULT_TOKENS.symbolSize,
       fill: defaultColor,
     },
     text: {
       fill: FONT_COLOR,
-      font: ADOBE_CLEAN_FONT,
-      fontSize: DEFAULT_FONT_SIZE,
+      font: fontFamily,
+      fontSize,
     },
     title: {
-      offset: 10,
-      font: ADOBE_CLEAN_FONT,
-      fontSize: 22,
+      offset: S2_TITLE_TOKENS.offset,
+      font: fontFamily,
+      fontSize: S2_TITLE_TOKENS.configFontSize,
       color: FONT_COLOR,
       anchor: 'start',
       frame: 'group',

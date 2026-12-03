@@ -40,7 +40,8 @@ cursor
 
 # catch all for temporary outputs
 tmp/
-.agents/
+.agents/*
+!.agents/skills/
 .scout/
 .claude/rules/
 

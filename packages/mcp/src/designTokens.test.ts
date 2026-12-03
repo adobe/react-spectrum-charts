@@ -9,21 +9,14 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-// designTokens.ts does `import themes from '@spectrum-charts/themes'` (default import) because,
-// at runtime, it's executed as native Node ESM against a webpack UMD bundle — Node's ESM/CJS
-// interop binds the whole module.exports object to the default import in that case. Babel's
-// CJS transform (used by Jest) instead expects a literal `.default` export when `__esModule` is
-// set, which this UMD bundle doesn't provide, so the default import resolves to `undefined` under
-// Jest. Re-export the real module under an explicit `default` key so both loaders behave the same.
-jest.mock('@spectrum-charts/themes', () => ({ __esModule: true, default: jest.requireActual('@spectrum-charts/themes'), ...jest.requireActual('@spectrum-charts/themes') }));
-jest.mock('@spectrum-charts/constants', () => ({ __esModule: true, default: jest.requireActual('@spectrum-charts/constants'), ...jest.requireActual('@spectrum-charts/constants') }));
+import { S2_DESIGN_TOKENS } from '@spectrum-charts/core-s2/tokens';
 
-import { DESIGN_TOKEN_CATEGORIES, getDesignTokenCategory } from './designTokens';
+import { DESIGN_TOKEN_CATEGORIES } from './designTokens';
+import { getDesignTokenCategory } from './utils';
 
 describe('DESIGN_TOKEN_CATEGORIES', () => {
-  it('includes the expected category ids', () => {
-    const ids = DESIGN_TOKEN_CATEGORIES.map((category) => category.id);
-    expect(ids).toEqual(['colors', 'typography', 'spacing', 'svg-paths']);
+  it('has one category per core-s2 token group', () => {
+    expect(DESIGN_TOKEN_CATEGORIES).toHaveLength(Object.keys(S2_DESIGN_TOKENS).length);
   });
 
   it('has a unique id, title, description, and non-empty tokens for every category', () => {
@@ -38,35 +31,22 @@ describe('DESIGN_TOKEN_CATEGORIES', () => {
     }
   });
 
-  it('resolves colors tokens from the themes package', () => {
-    const colors = getDesignTokenCategory('colors');
-    expect(colors.tokens.scales).toBeDefined();
-    expect(colors.tokens.categorical).toMatchObject({
-      s2Categorical6: expect.anything(),
-      s2Categorical12: expect.anything(),
-      s2Categorical16: expect.anything(),
-      s2Categorical20: expect.anything(),
-    });
-    expect(typeof colors.tokens.defaultFontColorToken).toBe('string');
+  it('serves core-s2 token values without copying them', () => {
+    expect(getDesignTokenCategory(DESIGN_TOKEN_CATEGORIES, 'title').tokens).toBe(S2_DESIGN_TOKENS.title);
   });
 
-  it('resolves svg path tokens as non-empty strings', () => {
-    const svgPaths = getDesignTokenCategory('svg-paths');
-    expect(typeof svgPaths.tokens.referenceLineCaretPath).toBe('string');
-    expect((svgPaths.tokens.referenceLineCaretPath as string).length).toBeGreaterThan(0);
-    expect(typeof svgPaths.tokens.roundedSquarePath).toBe('string');
-    expect((svgPaths.tokens.roundedSquarePath as string).length).toBeGreaterThan(0);
+  it('adds the color scales and categorical palettes to the colors category', () => {
+    const { tokens } = getDesignTokenCategory(DESIGN_TOKEN_CATEGORIES, 'colors');
+    expect(tokens.roles).toBe(S2_DESIGN_TOKENS.color);
+    expect(tokens.scales).toHaveProperty('light.gray-800');
+    expect(tokens.scales).toHaveProperty('dark.gray-800');
+    expect(tokens.categorical).toHaveProperty('s2Categorical6');
   });
 });
 
 describe('getDesignTokenCategory', () => {
-  it('finds a category by id', () => {
-    const category = getDesignTokenCategory('typography');
-    expect(category.title).toBe('Spectrum 2 Typography');
-  });
-
   it('throws when category not found', () => {
-    expect(() => getDesignTokenCategory('nonexistent')).toThrow(
+    expect(() => getDesignTokenCategory(DESIGN_TOKEN_CATEGORIES, 'nonexistent')).toThrow(
       'Design token category not found for id=nonexistent'
     );
   });
