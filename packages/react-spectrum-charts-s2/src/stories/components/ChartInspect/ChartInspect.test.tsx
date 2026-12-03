@@ -86,7 +86,7 @@ describe('ChartInspect', () => {
     expect(within(list).getByText(/Nov 8, 2022/)).toBeInTheDocument();
     const rows = within(list).getAllByTestId('line-series-list-row');
     // Print starts hidden in the legend
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(17);
     expect(within(list).queryByText('Print')).not.toBeInTheDocument();
     const values = rows.map((row) => Number(row.lastChild?.textContent?.replaceAll(',', '')));
     expect(values).toStrictEqual([...values].sort((a, b) => b - a));
@@ -101,7 +101,7 @@ describe('ChartInspect', () => {
 
     await clickNthElement(paths, 0);
     const popover = await screen.findByTestId('rsc-popover');
-    expect(within(popover).getAllByTestId('line-series-list-row')).toHaveLength(15);
+    expect(within(popover).getAllByTestId('line-series-list-row')).toHaveLength(17);
   });
 
   test('Dodged bar inspect opens on hover and bar is highlighted correctly', async () => {

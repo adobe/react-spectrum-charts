@@ -12,7 +12,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { View } from 'vega';
 
-import { COLOR_SCALE, FILTERED_TABLE, SERIES_ID } from '@spectrum-charts/core-s2/constants';
+import { COLOR_SCALE, FILTERED_TABLE, MARK_ID, SERIES_ID } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
 
@@ -212,5 +212,20 @@ describe('LineSeriesList', () => {
     expect(list).toHaveAttribute('data-columns', '3');
     expect(list).not.toHaveClass('has-hovered-row');
     expect(list).toHaveStyle({ gridTemplateRows: 'repeat(10, auto)' });
+  });
+
+  test('preserves row identity when rows with the same name are reordered', () => {
+    const rows = [
+      { datum: asDatum({ [MARK_ID]: 1 }), name: 'Series', value: 5 },
+      { datum: asDatum({ [MARK_ID]: 2 }), name: 'Series', value: 20 },
+    ];
+    const datum = asDatum({ datetime: day });
+    const { rerender } = render(<LineSeriesList content={content} datum={datum} locale="en-US" rows={rows} />);
+    const items = screen.getAllByTestId('line-series-list-row');
+
+    rerender(<LineSeriesList content={content} datum={datum} locale="en-US" rows={[rows[1], rows[0]]} />);
+    const reorderedItems = screen.getAllByTestId('line-series-list-row');
+    expect(reorderedItems[0]).toBe(items[1]);
+    expect(reorderedItems[1]).toBe(items[0]);
   });
 });

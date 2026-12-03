@@ -18,6 +18,7 @@ import {
   DEFAULT_METRIC,
   DEFAULT_TIME_DIMENSION,
   FILTERED_TABLE,
+  MARK_ID,
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
@@ -214,7 +215,7 @@ export const formatLineSeriesValue = (value: unknown, locale: ChartProps['locale
  * @returns formatted dimension value
  */
 export const formatLineDimension = (
-  value: unknown,
+  value: string | number | boolean | Date | null | undefined,
   scaleType: DefaultLineContent['scaleType'],
   locale: ChartProps['locale']
 ): string => {
@@ -255,11 +256,11 @@ export const LineSeriesList: FC<LineSeriesListProps> = ({ content, datum, locale
         data-columns={columns}
         style={{ gridTemplateRows: `repeat(${Math.ceil(rows.length / columns)}, auto)` }}
       >
-        {rows.map((row, index) => {
+        {rows.map((row) => {
           const isHovered = hoveredSeries !== undefined && row.datum[SERIES_ID] === hoveredSeries;
           return (
             <li
-              key={`${row.name}-${index}`}
+              key={row.datum[MARK_ID] ?? row.name}
               className={isHovered ? 'rsc-line-series-list-row is-hovered' : 'rsc-line-series-list-row'}
               data-testid="line-series-list-row"
             >
