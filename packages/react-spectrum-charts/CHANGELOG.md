@@ -1,5 +1,15 @@
 # @adobe/react-spectrum-charts
 
+## 1.53.2
+
+### Patch Changes
+
+- 8e04dc9: Replaced the `venn-helper` dependency, which pulled in a vulnerable version of `rollup` (CVE-2026-27606), with `@upsetjs/venn.js`. Venn layouts are unchanged.
+- 27f6eb7: Fixed Line and Bar charts with `dualMetricAxis` ignoring each metric axis's `range`, so both axes stayed anchored at zero.
+- Updated dependencies [8e04dc9]
+- Updated dependencies [27f6eb7]
+  - @spectrum-charts/vega-spec-builder@1.53.2
+
 ## 1.53.1
 
 ### Patch Changes

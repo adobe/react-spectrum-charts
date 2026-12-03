@@ -52,6 +52,10 @@ export interface VegaChartProps
   height: number;
   locale: ChartProps['locale'];
   onNewView: (view: View) => void;
+  renderId?: NonNullable<ChartProps['renderId']>;
+  onRenderStart?: NonNullable<ChartProps['onRenderStart']>;
+  onRenderComplete?: NonNullable<ChartProps['onRenderComplete']>;
+  onRenderError?: NonNullable<ChartProps['onRenderError']>;
   padding: Padding;
   renderer: Renderers;
   signals?: Record<string, unknown>;
