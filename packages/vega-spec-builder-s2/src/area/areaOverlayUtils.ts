@@ -75,7 +75,8 @@ export const getAreaMetricRanges = (options: AreaSpecOptions): MetricRangeSpecOp
 /** Adds each range field to the sum of the visible series stacked below it. */
 export const getAreaMetricRangeStackTransforms = (options: AreaSpecOptions): FormulaTransform[] => {
   if (!isStackedArea(options)) return [];
-  const base = `datum[${JSON.stringify(`${options.metric}0`)}]`;
+  const baseMetric = `${options.metric}0`;
+  const base = `datum[${JSON.stringify(baseMetric)}]`;
   const fields = new Set(
     getMetricRanges(options).flatMap(({ metric, metricStart, metricEnd }) => [metric, metricStart, metricEnd])
   );
