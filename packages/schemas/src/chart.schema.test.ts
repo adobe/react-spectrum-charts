@@ -9,8 +9,8 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { parseChartRequest } from './index.js';
 import { ChartSchema } from './chart.schema.js';
+import { parseChartRequest } from './index.js';
 
 const validBarRequest = {
   component: 'Chart',
@@ -47,7 +47,7 @@ describe('ChartSchema', () => {
   test('rejects a mark with an unrecognized component discriminator', () => {
     const result = ChartSchema.safeParse({
       ...validBarRequest,
-      children: [{ component: 'Donut', dimension: 'browser', metric: 'downloads' }],
+      children: [{ component: 'Unknown', dimension: 'category', metric: 'value' }],
     });
     expect(result.success).toBe(false);
   });

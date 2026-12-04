@@ -11,8 +11,15 @@
  */
 import React from 'react';
 
-import { findChart, getAllMarksByGroupName, hoverNthElement, render, screen, within } from '../../../test-utils/index.js';
 import '../../../test-utils/__mocks__/matchMedia.mock.js';
+import {
+  findChart,
+  getAllMarksByGroupName,
+  hoverNthElement,
+  render,
+  screen,
+  within,
+} from '../../../test-utils/index.js';
 import { CatalogChart } from './CatalogChart.js';
 
 const barData = {
@@ -220,11 +227,84 @@ describe('CatalogChart', () => {
           request={{
             component: 'Chart',
             data: barData,
-            children: [{ component: 'Donut', dimension: 'browser', metric: 'downloads' }],
+            children: [{ component: 'Unknown', dimension: 'category', metric: 'value' }],
           }}
         />
       )
     ).toThrow();
     consoleError.mockRestore();
+  });
+
+  test('renders a Donut without decorations', async () => {
+    render(
+      <CatalogChart
+        request={{
+          component: 'Chart',
+          data: {
+            values: [
+              { series: 'Alpha', value: 60 },
+              { series: 'Beta', value: 40 },
+            ],
+          },
+          children: [{ component: 'Donut' }],
+        }}
+      />
+    );
+
+    const chart = await findChart();
+    expect(getAllMarksByGroupName(chart, 'donut0')).toHaveLength(2);
+    expect(chart.querySelector('g.donut0_summaryValue')).toBeNull();
+  });
+
+  test('renders default Donut inspect content from a serialized decoration', async () => {
+    render(
+      <CatalogChart
+        request={{
+          component: 'Chart',
+          data: {
+            values: [
+              { series: 'Alpha', value: 60 },
+              { series: 'Beta', value: 40 },
+            ],
+          },
+          children: [{ component: 'Donut', decorations: [{ component: 'ChartInspect' }] }],
+        }}
+      />
+    );
+
+    const chart = await findChart();
+    await hoverNthElement(getAllMarksByGroupName(chart, 'donut0'), 0);
+    const tooltip = await screen.findByTestId('rsc-tooltip');
+    expect(within(tooltip).getByText('Alpha')).toBeInTheDocument();
+    expect(within(tooltip).getByTestId('donut-dialog-swatch')).toBeInTheDocument();
+  });
+
+  test('renders supplied Donut summary and segment labels from the schema without numeric recomputation', async () => {
+    render(
+      <CatalogChart
+        request={{
+          component: 'Chart',
+          data: {
+            values: [
+              { series: 'Alpha', value: 60, shareLabel: '60,0 %' },
+              { series: 'Beta', value: 40, shareLabel: '40,0 %' },
+            ],
+          },
+          children: [
+            {
+              component: 'Donut',
+              decorations: [
+                { component: 'DonutSummary', valueText: '100 units' },
+                { component: 'SegmentLabel', labelKey: 'shareLabel', value: false, percent: false },
+              ],
+            },
+          ],
+        }}
+      />
+    );
+    const chart = await findChart();
+    expect(chart.querySelector('g.donut0_summaryValue text')).toHaveTextContent('100 units');
+    expect(chart.querySelectorAll('g.donut0_segmentLabel text')).toHaveLength(2);
+    expect(chart.querySelector('g.donut0_segmentLabelValue')).toBeNull();
   });
 });
