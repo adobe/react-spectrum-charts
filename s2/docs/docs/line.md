@@ -861,6 +861,17 @@ The interactive example has these controls. The code above uses the shown values
 -   `ChartPopover`: included or left out. Shown: included.
 -   `rightClick` on `ChartPopover`: `true` or `false`. Shown: `false`.
 
+### Series values
+
+Leave out the children of `ChartInspect` or `ChartPopover` to list every visible series at the hovered or clicked x value. Each row shows the series color, name, and value, ranked by value with the hovered or clicked series in bold and the others dimmed. Series hidden from the legend are left out. Long lists wrap into up to three columns, and the popover scrolls, so a click keeps the complete list open to read. Set `highlightBy="dimension"` so every series at that x value stays in color.
+
+```tsx
+<Line color="series">
+  <ChartInspect highlightBy="dimension" />
+  <ChartPopover />
+</Line>
+```
+
 `onClick` and `onContextMenu` on `Line` run a callback with the clicked point's data. `ChartActionBar` shows actions for a selected point; see [ChartActionBar](/react-spectrum-charts/s2/docs/docs/chart-action-bar). See [Interaction](/react-spectrum-charts/s2/docs/docs/interaction) for every `ChartInspect` and `ChartPopover` option.
 
 ### Highlighting

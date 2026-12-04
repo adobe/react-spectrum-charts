@@ -153,7 +153,7 @@ The interactive example has these controls. The code above uses the shown values
 
 ### Default content
 
-Only [Donut](/react-spectrum-charts/s2/docs/docs/donut#chartinspect-and-chartpopover) has default content: without children, its inspect and popover show the segment's color, name, share of the total, and value. On other marks, an inspect or popover without children shows nothing, although the mark still responds to the pointer.
+[Donut](/react-spectrum-charts/s2/docs/docs/donut#chartinspect-and-chartpopover) and [Line](/react-spectrum-charts/s2/docs/docs/line#series-values) have default content. Without children, a Donut inspect or popover shows the segment's color, name, share of the total, and value. A Line inspect or popover lists every visible series at the hovered or clicked x value, ranked by value. On other marks, an inspect or popover without children shows nothing, although the mark still responds to the pointer.
 
 On `Line`, adding `ChartInspect` turns off the line's built-in hover label, which shows the hovered value on the axis.
 
