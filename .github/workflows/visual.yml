@@ -1,0 +1,211 @@
+name: Visual Regression
+
+# main records the S2 chart screenshots as baselines and uploads them as an artifact;
+# PRs download the latest main baselines and fail when a screenshot differs.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  schedule:
+    # refresh the baseline artifact well before its 90-day retention runs out
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    # the same browser and fonts every run; keep the tag in step with @playwright/test
+    container: mcr.microsoft.com/playwright:v1.59.1-noble
+    env:
+      VISUAL_BASELINE: test-results/visual-baseline
+      STORYBOOK_PORT: '6012'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # a PR checks out its merge commit, so HEAD^1 is the base it merges into
+          fetch-depth: 2
+
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'yarn'
+
+      - name: Select charts
+        id: select
+        # PRs only screenshot the charts their changed files can affect; the visual-all label runs every chart
+        env:
+          RUN_ALL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'visual-all') }}
+        run: |
+          if [ "$RUN_ALL" = true ]; then charts=all
+          else
+            charts=$(git diff --name-only HEAD^1 HEAD | node --experimental-strip-types --no-warnings --input-type=module -e "
+              import { readFileSync } from 'node:fs';
+              import { selectCharts } from './packages/react-spectrum-charts-s2/src/dev/VisualTests/visualOwners.ts';
+              const charts = selectCharts(readFileSync(0, 'utf8').split('\\n').filter(Boolean));
+              console.log(charts === 'all' ? 'all' : charts.join(','));
+            ")
+          fi
+          echo "Charts: ${charts:-none}"
+          echo "charts=$charts" >> "$GITHUB_OUTPUT"
+          echo "VISUAL_CHARTS=$charts" >> "$GITHUB_ENV"
+
+      - name: Install Dependencies 📦
+        if: ${{ steps.select.outputs.charts != '' }}
+        run: yarn install --frozen-lockfile
+
+      - name: Build S2 Packages
+        if: ${{ steps.select.outputs.charts != '' }}
+        run: yarn build:s2
+
+      - name: Find the latest main baselines
+        id: baseline
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'visual.yml',
+              branch: 'main',
+              status: 'success',
+              per_page: 1,
+            });
+            if (!data.workflow_runs.length) core.setFailed('No successful main run has recorded baselines yet');
+            else core.setOutput('run-id', data.workflow_runs[0].id);
+
+      - name: Download baselines
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: visual-baselines
+          path: ${{ env.VISUAL_BASELINE }}
+          run-id: ${{ steps.baseline.outputs.run-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compare screenshots 📸
+        id: compare
+        if: ${{ github.event_name == 'pull_request' && steps.select.outputs.charts != '' }}
+        # a maintainer adds the label once the uploaded diffs are confirmed as intended changes
+        continue-on-error: ${{ contains(github.event.pull_request.labels.*.name, 'visual-change') }}
+        run: yarn test:visual --reporter=line
+
+      - name: Record baselines 📸
+        if: ${{ github.event_name != 'pull_request' }}
+        run: yarn test:visual --reporter=line --update-snapshots=all
+
+      - name: Upload baselines
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: ${{ env.VISUAL_BASELINE }}
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Upload differences
+        id: differences
+        if: ${{ always() && steps.compare.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-differences
+          # expected/actual/diff images, plus a boxed comparison and case.json per failing case
+          path: test-results/visual-diffs
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Install the artifact client
+        if: ${{ always() && steps.compare.outcome == 'failure' }}
+        # CI-only tool for uploading each comparison image unzipped, so it isn't a repo dependency
+        run: |
+          mkdir -p "$RUNNER_TEMP/visual-artifact" && echo '{}' > "$RUNNER_TEMP/visual-artifact/package.json"
+          yarn --cwd "$RUNNER_TEMP/visual-artifact" add @actions/artifact@6.3.1 --ignore-engines --silent
+
+      - name: Comment on the PR
+        # fork PRs get a read-only token, so they only get the artifacts
+        if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["success","failure"]'), steps.compare.outcome) || steps.select.outputs.charts == '') }}
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          FAILED: ${{ steps.compare.outcome == 'failure' }}
+          DIFFERENCES_URL: ${{ steps.differences.outputs.artifact-url }}
+          BASELINE_RUN: ${{ steps.baseline.outputs.run-id }}
+          CHARTS: ${{ steps.select.outputs.charts }}
+        with:
+          script: |
+            const { readFile } = require('node:fs/promises');
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+            const marker = '<!-- visual-regression -->';
+            const issue = { owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number };
+            const comments = await github.paginate(github.rest.issues.listComments, issue);
+            const existing = comments.find((comment) => comment.body?.includes(marker));
+            const repoUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            let body;
+            if (process.env.FAILED === 'true') {
+              const client = `${process.env.RUNNER_TEMP}/visual-artifact/node_modules/@actions/artifact/lib/artifact.js`;
+              const { DefaultArtifactClient } = await import(pathToFileURL(client).href);
+              const artifacts = new DefaultArtifactClient();
+              const files = (await (await glob.create('test-results/visual-diffs/**/case.json')).glob()).sort();
+              const cases = await Promise.all(files.map(async (file) => JSON.parse(await readFile(file, 'utf8'))));
+              // each image is its own artifact, so cap uploads: every case's first state, then its other states
+              const limit = 60;
+              const linked = new Set(cases.flatMap(({ differences }) => differences.slice(0, 1)).slice(0, limit));
+              for (const { differences } of cases) {
+                for (const difference of differences.slice(1)) if (linked.size < limit) linked.add(difference);
+              }
+              const rows = [];
+              for (const { case: name, differences, missing = [] } of cases) {
+                const links = [];
+                for (const difference of differences) {
+                  const { state, image, boxes } = difference;
+                  const regions = `${boxes.length} region${boxes.length === 1 ? '' : 's'}`;
+                  if (linked.has(difference)) {
+                    const { id } = await artifacts.uploadArtifact(path.basename(image), [image], path.dirname(image), {
+                      skipArchive: true,
+                      retentionDays: 14,
+                    });
+                    links.push(`[${state}](${repoUrl}/actions/runs/${context.runId}/artifacts/${id}) (${regions})`);
+                  } else links.push(`${state} (${regions})`);
+                }
+                links.push(...missing.map((state) => `${state} (no baseline)`));
+                rows.push(`| ${name} | ${links.join(', ')} |`);
+              }
+              body = [
+                marker,
+                `### 📸 Visual differences in ${sha}`,
+                `${rows.length === 1 ? '1 case differs' : `${rows.length} cases differ`} from the [latest \`main\` baselines](${repoUrl}/actions/runs/${process.env.BASELINE_RUN}).`,
+                'Each link opens the baseline, new and diff screenshots side by side, with every changed region boxed.',
+                `All expected, actual and diff images are in [visual-differences](${process.env.DIFFERENCES_URL}).`,
+                'If the changes are intended, add the `visual-change` label.',
+                '',
+                '| Case | States |',
+                '| --- | --- |',
+                ...rows,
+              ].join('\n');
+            } else if (existing) {
+              const charts = process.env.CHARTS === 'all' ? 'every chart' : process.env.CHARTS.split(',').join(', ');
+              const result = process.env.CHARTS
+                ? `✅ All screenshots match \`main\` as of ${sha} (checked ${charts}).`
+                : `⏭️ No S2 chart changes as of ${sha}, so screenshots were skipped.`;
+              body = `${marker}\n### 📸 Visual differences\n${result}`;
+            } else return;
+            if (existing) await github.rest.issues.updateComment({ ...issue, comment_id: existing.id, body });
+            else await github.rest.issues.createComment({ ...issue, body });

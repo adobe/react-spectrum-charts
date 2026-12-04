@@ -15,6 +15,7 @@ const port = process.env.STORYBOOK_PORT ?? '6011';
 
 export default defineConfig({
   testDir: './browser',
+  testIgnore: '**/visual.test.ts',
   outputDir: '../../test-results/browser',
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFileName}/{arg}-{projectName}-{platform}{ext}',
   fullyParallel: true,

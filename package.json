@@ -96,6 +96,7 @@
     "test": "cross-env TZ=UTC BABEL_ENV=test jest",
     "test:quiet": "cross-env TZ=UTC BABEL_ENV=test jest --coverage=false",
     "test:browser": "playwright test -c packages/react-spectrum-charts-s2",
+    "test:visual": "playwright test -c packages/react-spectrum-charts-s2/playwright.visual.config.ts",
     "watch": "cross-env TZ=UTC BABEL_ENV=test jest --watch",
     "skulk": "yarn watch --silent",
     "changeset": "changeset",
