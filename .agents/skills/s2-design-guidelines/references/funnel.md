@@ -81,7 +81,7 @@ Each step is a bar. A bar can be split into conversions, shown solid, and drop-o
 - **Click / select:**
   - The selected mark (bar or drop-off segment) gets an outline and a popover opens.
   - Popover rows carry chevrons (›) to drill into the converted or dropped-off cohort.
-  - The drilled view shows "‹ Back", the cohort stats, and the actions **Save audience**, **Annotate** and **More** (…).
+  - The drilled view shows a back control, the cohort stats, and any actions the app provides.
 - **Timing and frequency:** show time to progress (clock icon) and repeat count (loop icon) at a glance, and let users explore the full distribution.
 
 ## Labels and data formatting
