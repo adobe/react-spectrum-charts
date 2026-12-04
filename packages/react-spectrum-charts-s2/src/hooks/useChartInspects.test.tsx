@@ -55,10 +55,9 @@ describe('useChartInspects', () => {
     expect(run([createElement(Bar, {}, createElement(ChartInspect))])).toHaveLength(0);
   });
 
-  test('shows the series list for a line inspect without children', () => {
+  test('uses the line keys for default content', () => {
     const [detail] = run([createElement(Line, { color: 'series', metric: 'visits' }, createElement(ChartInspect))]);
-    expect(detail.showLineSeriesList).toBe(true);
-    expect(detail.line).toEqual({
+    expect(detail.defaultLineContent).toEqual({
       colorKey: 'series',
       colorValue: undefined,
       dimensionKey: 'datetime',
@@ -67,10 +66,10 @@ describe('useChartInspects', () => {
     });
   });
 
-  test('keeps the line options but not the series list for a line inspect with children', () => {
+  test('uses children instead of the default line content when provided', () => {
     const [detail] = run([createElement(Line, {}, <ChartInspect>{callback}</ChartInspect>)]);
-    expect(detail.showLineSeriesList).toBe(false);
-    expect(detail.line).toHaveProperty('metricKey', 'value');
+    expect(detail.callback).toBe(callback);
+    expect(detail.defaultLineContent).toBeUndefined();
   });
 
   test('does not add default donut content for non-donut marks', () => {

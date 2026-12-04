@@ -71,32 +71,6 @@ export const getDefaultLineContent = ({ color, dimension, metric, scaleType }: L
 const toComparable = (value: unknown): unknown => (value instanceof Date ? value.getTime() : value);
 
 /**
- * Removes rows whose series is hidden from the legend.
- * @param view
- * @param rows
- * @returns visible rows
- */
-export const getVisibleRows = (view: View | undefined, rows: Datum[]): Datum[] => {
-  const hiddenSeries = getHiddenSeries(view);
-  if (!hiddenSeries.length) return rows;
-  return rows.filter((row) => !hiddenSeries.includes(String(row[SERIES_ID])));
-};
-
-/**
- * Gets the series hidden from the legend.
- * @param view
- * @returns hidden series ids
- */
-const getHiddenSeries = (view: View | undefined): string[] => {
-  try {
-    const hiddenSeries: unknown = view?.signal('hiddenSeries');
-    return Array.isArray(hiddenSeries) ? hiddenSeries.map(String) : [];
-  } catch {
-    return [];
-  }
-};
-
-/**
  * Sorts rows by their metric, largest first, keeping rows without a numeric value last.
  * @param rows
  * @param metricKey
@@ -114,7 +88,7 @@ export const rankRowsByMetric = (rows: Datum[], metricKey: string): Datum[] => {
 };
 
 /**
- * Gets every visible row at the datum's dimension value, ranked by metric.
+ * Gets every row at the datum's dimension value, ranked by metric; hidden series are already filtered out.
  * @param view
  * @param content
  * @param datum
@@ -125,7 +99,7 @@ export const getLineDimensionRows = (view: View | undefined, content: DefaultLin
   const dimensionValue = toComparable(datum[dimensionKey]);
   const tableData: Datum[] = view?.data(FILTERED_TABLE) ?? [];
   const rows = tableData.filter((row) => toComparable(row[dimensionKey]) === dimensionValue);
-  return rankRowsByMetric(getVisibleRows(view, rows), metricKey);
+  return rankRowsByMetric(rows, metricKey);
 };
 
 /**

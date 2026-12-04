@@ -26,7 +26,6 @@ import {
   getLineSeriesColor,
   getLineSeriesListColumns,
   getLineSeriesRows,
-  getVisibleRows,
   rankRowsByMetric,
 } from './LineSeriesList.js';
 
@@ -48,11 +47,10 @@ const table: Datum[] = [
   { datetime: day + 86400000, series: 'a', [SERIES_ID]: 'a', value: 99 },
 ].map(asDatum);
 
-const getView = (hiddenSeries: unknown = []): View =>
+const getView = (): View =>
   ({
     data: (name: string) => (name === FILTERED_TABLE ? table : []),
     scale: (name: string) => (name === COLOR_SCALE ? (value: string) => `color-${value}` : undefined),
-    signal: (name: string) => (name === 'hiddenSeries' ? hiddenSeries : undefined),
   } as unknown as View);
 
 describe('getDefaultLineContent', () => {
@@ -83,26 +81,6 @@ describe('getDefaultLineContent', () => {
   });
 });
 
-describe('getVisibleRows', () => {
-  test('removes rows in hidden series', () => {
-    expect(getVisibleRows(getView(['b', 'c']), table.slice(0, 4)).map((row) => row.series)).toStrictEqual(['a', 'd']);
-  });
-
-  test('keeps every row without hidden series or a view', () => {
-    expect(getVisibleRows(getView(undefined), table)).toBe(table);
-    expect(getVisibleRows(undefined, table)).toBe(table);
-  });
-
-  test('keeps every row when the signal is missing', () => {
-    const view = {
-      signal: () => {
-        throw new Error('missing');
-      },
-    } as unknown as View;
-    expect(getVisibleRows(view, table)).toBe(table);
-  });
-});
-
 describe('rankRowsByMetric', () => {
   test('ranks by value, largest first, with missing values last in their original order', () => {
     const rows = [...table.slice(0, 4), asDatum({ series: 'e', value: Number.NaN })];
@@ -111,10 +89,10 @@ describe('rankRowsByMetric', () => {
 });
 
 describe('getLineDimensionRows', () => {
-  test('gets every visible row at the hovered dimension value, ranked', () => {
-    expect(
-      getLineDimensionRows(getView(['d']), content, asDatum({ datetime: day })).map((row) => row.series)
-    ).toStrictEqual(['b', 'a', 'c']);
+  test('gets every row at the hovered dimension value, ranked', () => {
+    expect(getLineDimensionRows(getView(), content, asDatum({ datetime: day })).map((row) => row.series)).toStrictEqual(
+      ['b', 'd', 'a', 'c']
+    );
   });
 
   test('matches dates by time', () => {

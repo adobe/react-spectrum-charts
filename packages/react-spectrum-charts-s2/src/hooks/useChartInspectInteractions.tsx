@@ -32,12 +32,7 @@ import { ColorScheme, Datum, LegendDescription, TooltipAnchor, TooltipPlacement 
 
 import { useChartContext } from '../context/RscChartContext.js';
 import { DefaultDonutContent, DonutDialogContent, getDonutSwatchColor } from '../components/Donut/DonutDialogContent.js';
-import {
-  LineSeriesList,
-  getLineDimensionRows,
-  getLineSeriesRows,
-  getVisibleRows,
-} from '../components/Line/LineSeriesList.js';
+import { LineSeriesList, getLineSeriesRows } from '../components/Line/LineSeriesList.js';
 import { ChartChildElement, RscChartProps } from '../types/index.js';
 import { debugLog } from '../utils/index.js';
 import useChartInspects, { type InspectDetail } from './useChartInspects.js';
@@ -74,7 +69,7 @@ const getLegendInspectMarkup = (
 const getDimensionAreaInspectMarkup = (
   value: Datum,
   inspects: InspectDetail[],
-  chartView: { current?: View } | null
+  chartView: { current?: { data: (name: string) => Datum[] } } | null
 ): string | undefined => {
   const componentName = value[COMPONENT_NAME];
   if (typeof componentName !== 'string' || !componentName.endsWith(DIMENSION_HOVER_AREA)) {
@@ -88,10 +83,7 @@ const getDimensionAreaInspectMarkup = (
   const dimension = value.dimension;
 
   const tableData = chartView?.current?.data(FILTERED_TABLE);
-  value[GROUP_DATA] = getVisibleRows(
-    chartView?.current,
-    (tableData ?? []).filter((d) => d[dimension] === value[dimension])
-  );
+  value[GROUP_DATA] = tableData?.filter((d) => d[dimension] === value[dimension]);
 
   return renderToHtml(
     <div className="rsc-tooltip" data-testid="rsc-tooltip">
@@ -101,11 +93,13 @@ const getDimensionAreaInspectMarkup = (
 };
 
 /**
- * Gets the inspect content, using the default donut content when the consumer does not provide children.
+ * Gets the inspect content, using the default donut or line content when the consumer does not provide children.
  * @param inspect
  * @param value
  * @param getColor
  * @param locale
+ * @param view
+ * @param colorScheme
  * @returns ReactNode
  */
 const getInspectContent = (
@@ -116,14 +110,14 @@ const getInspectContent = (
   view: View | undefined,
   colorScheme: ColorScheme
 ): ReactNode => {
-  const { defaultDonutContent, line, showLineSeriesList } = inspect;
-  if (line && showLineSeriesList) {
+  const { defaultDonutContent, defaultLineContent } = inspect;
+  if (defaultLineContent) {
     return (
       <LineSeriesList
-        content={line}
+        content={defaultLineContent}
         datum={value}
         locale={locale}
-        rows={getLineSeriesRows(view, line, value, colorScheme)}
+        rows={getLineSeriesRows(view, defaultLineContent, value, colorScheme)}
       />
     );
   }
@@ -141,27 +135,6 @@ const getInspectContent = (
     );
   }
   return inspect.callback?.(value);
-};
-
-/**
- * Sets the visible rows in the hovered item's highlight group, ranking a line's dimension rows by value.
- * @param inspect
- * @param value
- * @param view
- */
-export const setInspectGroupData = (inspect: InspectDetail, value: Datum, view: View | undefined) => {
-  const { highlightBy, line, name } = inspect;
-  if (!highlightBy || highlightBy === 'item') return;
-  if (line && highlightBy === 'dimension') {
-    value[GROUP_DATA] = getLineDimensionRows(view, line, value);
-    return;
-  }
-  const tableData: Datum[] = view?.data(FILTERED_TABLE) ?? [];
-  const groupId = `${name}_${GROUP_ID}`;
-  value[GROUP_DATA] = getVisibleRows(
-    view,
-    tableData.filter((d) => d[groupId] === value[groupId])
-  );
 };
 
 const useChartInspectInteractions = (
@@ -188,7 +161,7 @@ const useChartInspectInteractions = (
 
         // get the correct inspect to render based on the hovered item
         const inspect = inspects.find((t) => t.name === value[COMPONENT_NAME]);
-        if ((inspect?.callback || inspect?.defaultDonutContent || inspect?.showLineSeriesList) && !('index' in value)) {
+        if ((inspect?.callback || inspect?.defaultDonutContent || inspect?.defaultLineContent) && !('index' in value)) {
           if (controlledHoveredIdSignal.current) {
             chartView.current?.signal(controlledHoveredIdSignal.current.name, value?.[idKey] ?? null);
           }
@@ -198,7 +171,11 @@ const useChartInspectInteractions = (
               chartView.current?.signal(controlledHoveredGroupSignal.current.name, value[key]);
             }
           }
-          setInspectGroupData(inspect, value, chartView.current);
+          if (inspect.highlightBy && inspect.highlightBy !== 'item') {
+            const tableData = chartView.current?.data(FILTERED_TABLE);
+            const groupId = `${inspect.name}_${GROUP_ID}`;
+            value[GROUP_DATA] = tableData?.filter((d) => d[groupId] === value[groupId]);
+          }
           const content = getInspectContent(
             inspect,
             value,

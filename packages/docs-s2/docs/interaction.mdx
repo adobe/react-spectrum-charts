@@ -70,8 +70,7 @@ example, which uses custom HTML.
   Use it to tell marks apart when a chart has more than one.
 - `rscMarkId` and `rscSeriesId`: the row's ID and series.
 - `rscGroupData`: the rows in the highlighted group, when [`highlightBy`](#highlightby) isn't
-  `'item'` or the inspect is over a [dimension area](#targets). Series hidden from the legend are
-  left out.
+  `'item'` or the inspect is over a [dimension area](#targets).
 
 Other internal fields, like stack offsets on bars, may also appear. Use **raw datum** below to see
 everything a mark passes.
@@ -111,9 +110,7 @@ While the inspect is visible, the hovered point stays at full opacity and other 
   `['browser', 'os']`.
 
 With any value other than `'item'`, `datum.rscGroupData` holds the rows in the highlighted group,
-so the inspect can summarize them. Rows in series hidden from the legend are left out, and on
-`Line` with `'dimension'` the rows are ranked by value, largest first. The example below counts and
-totals the group.
+so the inspect can summarize them. The example below counts and totals the group.
 
 <InteractionHighlightByPlayground />
 

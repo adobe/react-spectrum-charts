@@ -35,10 +35,7 @@ export type InspectDetail = {
   name: string;
   callback?: InspectHandler;
   defaultDonutContent?: DefaultDonutContent;
-  /** Line the inspect belongs to, used to rank its dimension rows */
-  line?: DefaultLineContent;
-  /** Whether the inspect shows the default series list */
-  showLineSeriesList?: boolean;
+  defaultLineContent?: DefaultLineContent;
   highlightBy: ChartInspectProps['highlightBy'];
   targets: ChartInspectProps['targets'];
   width?: number;
@@ -73,9 +70,9 @@ export default function useChartInspects(children: ChartChildElement[]): Inspect
               donut && !inspect.element.props.children
                 ? getDefaultDonutContent(donut.name, donut.element.props)
                 : undefined,
+            defaultLineContent:
+              line && !inspect.element.props.children ? getDefaultLineContent(line.element.props) : undefined,
             highlightBy: inspect.element.props.highlightBy,
-            line: line ? getDefaultLineContent(line.element.props) : undefined,
-            showLineSeriesList: Boolean(line && !inspect.element.props.children),
             targets: inspect.element.props.targets,
           };
         }) as InspectDetail[],
