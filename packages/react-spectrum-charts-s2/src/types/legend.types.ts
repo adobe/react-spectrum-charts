@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { JSXElementConstructor, ReactElement } from 'react';
+import { JSXElementConstructor, ReactElement, ReactNode } from 'react';
 
 import { ColorScheme, LegendOptions } from '@spectrum-charts/vega-spec-builder-s2';
 
@@ -34,6 +34,8 @@ export interface LegendProps extends Omit<LegendOptions, 'hasOnClick' | 'hasMous
   hiddenSeries?: readonly string[];
   /** Color scheme for standalone legend symbols and labels. Defaults to light. */
   colorScheme?: ColorScheme;
+  /** Renders a standalone entry's context dialog on right-click, Shift+F10, or the context-menu key. */
+  renderContextMenu?: (seriesName: string, close: () => void) => ReactNode;
   /** Value for the standalone legend list's data-testid attribute. */
   dataTestId?: string;
   /** Called with the entry's series name when an entry is clicked. */

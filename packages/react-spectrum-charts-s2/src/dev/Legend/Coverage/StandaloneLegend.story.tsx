@@ -11,6 +11,8 @@
  */
 import { useState } from 'react';
 
+import { Button } from '@react-spectrum/s2';
+
 import { Chart } from '../../../Chart.js';
 import { Donut, DonutSummary, Legend } from '../../../components/index.js';
 import { bindWithProps } from '../../../test-utils/bindWithProps.js';
@@ -100,3 +102,8 @@ export const AlignedRows = () => (
     />
   </div>
 );
+
+export const ContextMenu = bindWithProps(SharedLegendExample);
+ContextMenu.args = {
+  renderContextMenu: (name, close) => <Button onPress={close}>{name}</Button>,
+};

@@ -24,6 +24,7 @@ export const getLegendOptions = (
     items,
     hiddenSeries: _hiddenSeries,
     colorScheme: _colorScheme,
+    renderContextMenu: _renderContextMenu,
     dataTestId: _dataTestId,
     ...legendProps
   }: LegendProps,

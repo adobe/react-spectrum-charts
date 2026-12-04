@@ -442,8 +442,9 @@ export const LegendStandalonePlayground = () => {
       controls={[
         { name: 'position', type: 'select', options: ['top', 'left', 'right', 'bottom'], defaultValue: 'top' },
         { name: 'hiddenSeries', type: 'select', options: ['none', 'Email', 'Email, Direct'], defaultValue: 'Email' },
+        { name: 'renderContextMenu', type: 'boolean', defaultValue: false },
       ]}
-      render={({ position = 'top', hiddenSeries = 'Email' }) => (
+      render={({ position = 'top', hiddenSeries = 'Email', renderContextMenu }) => (
         <Legend
           items={['Search', 'Direct', 'Email'].map((name, index) => ({
             seriesName: name,
@@ -455,6 +456,14 @@ export const LegendStandalonePlayground = () => {
           hiddenSeries={toList(hiddenSeries)}
           dataTestId="standalone-legend-example"
           colorScheme={colorMode}
+          renderContextMenu={
+            renderContextMenu
+              ? withSource(
+                  (name: string, close: () => void) => <Button onPress={close}>{name}</Button>,
+                  '(seriesName, close) => <Button onPress={close}>{seriesName}</Button>'
+                )
+              : undefined
+          }
         />
       )}
     />
