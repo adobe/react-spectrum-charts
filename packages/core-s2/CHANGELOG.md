@@ -1,5 +1,12 @@
 # @spectrum-charts/core-s2
 
+## 0.12.0
+
+### Minor Changes
+
+- 90a073f: `@spectrum-charts/core-s2/tokens` now exports `S2_DESIGN_TOKENS`, every Spectrum 2 chart style value in one place. Rendered charts are unchanged.
+- daff102: Added a `Histogram` to the S2 lab that bins a numeric field and draws the count per bin on a continuous axis, with corners that square off as bars narrow. It supports `binCount`, `binSize`, `binEdges`, `binAnchor` and `extent`; stacked series; weighted bins; percent, density and cumulative values; horizontal bars; a density curve; three draw-in animations; and `ChartInspect`, `ChartPopover` and `onClick`.
+
 ## 0.11.2
 
 ## 0.11.1
