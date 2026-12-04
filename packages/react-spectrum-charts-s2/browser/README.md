@@ -86,7 +86,7 @@ from the checkout being captured. Existing `yarn test:browser` coverage is uncha
   `visual-all` label to run every chart. Locally, `VISUAL_CHARTS=line,combo` does the same.
 - The selected charts are compared with the latest successful `main` artifact. On failure it
   uploads `visual-differences`: everything in `test-results/visual-diffs/`. It also uploads each
-  comparison image as its own unzipped artifact (the first 30) and posts one PR comment linking
+  comparison image as its own unzipped artifact (up to 60: every case, then its other states) and posts one PR comment linking
   them, updated on every run and marked as passing once the screenshots match again. The links
   need a signed-in GitHub user, so the images can't render inline. Fork PRs get a read-only
   token, so they only get the artifacts.

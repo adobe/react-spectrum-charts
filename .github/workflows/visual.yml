@@ -164,15 +164,20 @@ jobs:
               const { DefaultArtifactClient } = await import(pathToFileURL(client).href);
               const artifacts = new DefaultArtifactClient();
               const files = (await (await glob.create('test-results/visual-diffs/**/case.json')).glob()).sort();
-              // each image is its own artifact, so keep the comment and upload count bounded
-              let uploads = 30;
+              const cases = await Promise.all(files.map(async (file) => JSON.parse(await readFile(file, 'utf8'))));
+              // each image is its own artifact, so cap uploads: every case's first state, then its other states
+              const limit = 60;
+              const linked = new Set(cases.flatMap(({ differences }) => differences.slice(0, 1)).slice(0, limit));
+              for (const { differences } of cases) {
+                for (const difference of differences.slice(1)) if (linked.size < limit) linked.add(difference);
+              }
               const rows = [];
-              for (const file of files) {
-                const { case: name, differences, missing = [] } = JSON.parse(await readFile(file, 'utf8'));
+              for (const { case: name, differences, missing = [] } of cases) {
                 const links = [];
-                for (const { state, image, boxes } of differences) {
+                for (const difference of differences) {
+                  const { state, image, boxes } = difference;
                   const regions = `${boxes.length} region${boxes.length === 1 ? '' : 's'}`;
-                  if (uploads-- > 0) {
+                  if (linked.has(difference)) {
                     const { id } = await artifacts.uploadArtifact(path.basename(image), [image], path.dirname(image), {
                       skipArchive: true,
                       retentionDays: 14,
