@@ -18,12 +18,7 @@ import { Histogram } from '../lab/index.js';
 import { SanitizedSpecProps } from '../types/index.js';
 import { rscPropsToSpecBuilderOptions } from './chartAdapter.js';
 import { childrenToOptions } from './childrenAdapter.js';
-import {
-  applyHistogramAxisTitleDefaults,
-  applyHistogramCellLegendTitleDefaults,
-  getHistogramAxisTitleKey,
-  getHistogramOptions,
-} from './histogramAdapter.js';
+import { applyHistogramAxisTitleDefaults, getHistogramAxisTitleKey, getHistogramOptions } from './histogramAdapter.js';
 
 describe('getHistogramOptions()', () => {
   it('should return all basic options', () => {
@@ -113,9 +108,8 @@ describe('applyHistogramAxisTitleDefaults()', () => {
     const axes = applyHistogramAxisTitleDefaults([{ position: 'left' }], [{ markType: 'histogram' }], 'en-US');
     expect(axes[0].labelFormat).toBeUndefined();
   });
-  it('should not title axes of 2D histograms or other marks', () => {
+  it('should not title axes of other marks', () => {
     const axes = [{ position: 'left' as const }];
-    expect(applyHistogramAxisTitleDefaults(axes, [{ markType: 'histogram', yMetric: 'y' }], 'en-US')).toBe(axes);
     expect(applyHistogramAxisTitleDefaults(axes, [{ markType: 'bar' }], 'en-US')).toBe(axes);
   });
 });
@@ -153,22 +147,5 @@ describe('histogram title defaults for newer options', () => {
       'en-US'
     );
     expect(axes.map(({ title }) => title)).toStrictEqual([undefined, 'Count']);
-  });
-  it('should title the 2D cell legend unless one is set', () => {
-    const marks = applyHistogramCellLegendTitleDefaults(
-      [
-        { markType: 'histogram', yMetric: 'y' },
-        { markType: 'histogram', yMetric: 'y', weight: 'revenue' },
-        { markType: 'histogram', yMetric: 'y', cellLegendTitle: 'Sessions' },
-        { markType: 'histogram' },
-      ],
-      'en-US'
-    );
-    expect(marks.map((mark) => ('cellLegendTitle' in mark ? mark.cellLegendTitle : undefined))).toStrictEqual([
-      'Count',
-      'Sum of revenue',
-      'Sessions',
-      undefined,
-    ]);
   });
 });

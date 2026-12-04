@@ -16,7 +16,7 @@ import { ReactElement } from 'react';
 import { StoryFn } from '@storybook/react';
 import { action } from 'storybook/actions';
 
-import { Datum, HistogramCellColors } from '@spectrum-charts/vega-spec-builder-s2';
+import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend, Title } from '../../../components/index.js';
@@ -63,39 +63,10 @@ interface HistogramPlaygroundArgs extends HistogramProps {
 
 const playgroundData = { responseTimes: responseTimeData, customerAges: customerAgeData };
 
-const inspectKeys = [
-  'binStart',
-  'binEnd',
-  'yBinStart',
-  'yBinEnd',
-  'count',
-  'sum',
-  'percent',
-  'density',
-  'cumulativeCount',
-  'region',
-];
+const inspectKeys = ['binStart', 'binEnd', 'count', 'sum', 'percent', 'density', 'cumulativeCount', 'region'];
 
-// 1D bins have no y bin edges and only weighted bins have a sum
+// only weighted bins have a sum
 const getInspectKeys = (datum: Datum): string[] => inspectKeys.filter((key) => datum[key] !== undefined);
-
-const cellColorOptions: HistogramCellColors[] = [
-  'sequentialCerulean5',
-  'sequentialCerulean9',
-  'sequentialCerulean16',
-  'sequentialForest5',
-  'sequentialForest9',
-  'sequentialForest16',
-  'sequentialMagma5',
-  'sequentialMagma9',
-  'sequentialMagma16',
-  'sequentialRose5',
-  'sequentialRose9',
-  'sequentialRose16',
-  'sequentialViridis5',
-  'sequentialViridis9',
-  'sequentialViridis16',
-];
 
 export default {
   title: 'React Spectrum Charts 2/Lab/Histogram/Playground',
@@ -124,21 +95,12 @@ export default {
       'color',
       'cumulative',
       'densityCurve',
-      'yMetric',
-      'yBinCount',
-      'yBinSize',
-      'yExtent',
-      'cellLegend',
-      'cellLegendTitle',
     ]),
     metric: { control: 'select', options: ['responseTime', 'payloadKb', 'age'], table: { category: 'Histogram' } },
     weight: { control: 'select', options: [undefined, 'payloadKb', 'responseTime'], table: { category: 'Histogram' } },
     orientation: { control: 'inline-radio', options: ['vertical', 'horizontal'], table: { category: 'Histogram' } },
-    layout: { control: 'radio', options: ['stacked', 'overlaid', 'dodged'], table: { category: 'Histogram' } },
     yValue: { control: 'radio', options: ['count', 'percent', 'density'], table: { category: 'Histogram' } },
     drawInEffect: { control: 'inline-radio', options: ['grow', 'sweep', 'fade'], table: { category: 'Histogram' } },
-    yMetric: { control: 'select', options: [undefined, 'payloadKb'], table: { category: 'Histogram' } },
-    cellColors: { control: 'select', options: cellColorOptions, table: { category: 'Histogram' } },
   },
 };
 
@@ -166,8 +128,8 @@ const HistogramPlaygroundStory: StoryFn<HistogramPlaygroundArgs> = ({
   ...histogramProps
 }): ReactElement => {
   const chartProps = useChartProps({ data: playgroundData[dataPreset], height, maxWidth });
-  // horizontal 1D histograms put the count axis at the bottom, so the titles and count-axis styling swap sides
-  const isHorizontal = histogramProps.orientation === 'horizontal' && !histogramProps.yMetric;
+  // horizontal histograms put the count axis at the bottom, so the titles and count-axis styling swap sides
+  const isHorizontal = histogramProps.orientation === 'horizontal';
   const binAxisTitle = bottomAxisTitle || undefined;
   const countAxisTitle = leftAxisTitle || undefined;
   return (
@@ -236,11 +198,8 @@ Playground.args = {
   metric: 'responseTime',
   color: 'region',
   orientation: 'vertical',
-  layout: 'stacked',
   yValue: 'count',
   cumulative: false,
   densityCurve: false,
   drawInEffect: 'grow',
-  cellColors: 'sequentialCerulean9',
-  cellLegend: true,
 } satisfies HistogramPlaygroundArgs;

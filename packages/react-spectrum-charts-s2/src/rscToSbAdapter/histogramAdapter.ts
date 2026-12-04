@@ -44,7 +44,7 @@ export const getHistogramAxisTitleKey = ({ cumulative, weight, yValue = 'count' 
 };
 
 /**
- * Gets the localized title for what a histogram's bars or cells measure.
+ * Gets the localized title for what a histogram's bars measure.
  * @param histogram - histogram options
  * @param locale - message locale
  * @returns title
@@ -61,7 +61,7 @@ export const isHistogramShare = ({ cumulative, yValue = 'count' }: HistogramOpti
   yValue === 'percent' || (Boolean(cumulative) && yValue === 'density');
 
 /**
- * Gives the count axes the first 1D histogram's localized title, and percentage labels for shares.
+ * Gives the count axes the first histogram's localized title, and percentage labels for shares.
  * @param axes - axis options
  * @param marks - mark options
  * @param locale - message locale
@@ -72,7 +72,7 @@ export const applyHistogramAxisTitleDefaults = (
   marks: MarkOptions[],
   locale: string
 ): AxisOptions[] => {
-  const histogram = marks.find((mark): mark is HistogramOptions => mark.markType === 'histogram' && !mark.yMetric);
+  const histogram = marks.find((mark): mark is HistogramOptions => mark.markType === 'histogram');
   if (!histogram) return axes;
   const title = getHistogramValueTitle(histogram, locale);
   const labelFormat = isHistogramShare(histogram) ? 'percentage' : undefined;
@@ -82,18 +82,3 @@ export const applyHistogramAxisTitleDefaults = (
     return { ...axis, title: axis.title ?? title, labelFormat: axis.labelFormat ?? labelFormat };
   });
 };
-
-/**
- * Gives 2D histograms without a cell legend title the localized title for what the cells measure.
- * @param marks - mark options
- * @param locale - message locale
- * @returns mark options
- */
-export const applyHistogramCellLegendTitleDefaults = (marks: MarkOptions[], locale: string): MarkOptions[] =>
-  marks.map((mark) => {
-    if (mark.markType !== 'histogram' || !mark.yMetric || mark.cellLegendTitle !== undefined) return mark;
-    return {
-      ...mark,
-      cellLegendTitle: getHistogramValueTitle({ ...mark, cumulative: false, yValue: 'count' }, locale),
-    };
-  });

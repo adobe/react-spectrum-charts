@@ -18,12 +18,10 @@ import {
   customerAgeData,
   deliveryData,
   examScoreData,
-  homeSaleData,
   orderData,
   residentAgeData,
   responseTimeData,
   salaryData,
-  sessionData,
 } from '../../storyShared/Histogram/data.js';
 import { findChart, render, screen } from '../../test-utils/index.js';
 import * as features from './Features/HistogramFeatures.story.js';
@@ -49,9 +47,9 @@ describe('Histogram stories', () => {
   test('Animations renders a chart per draw-in effect and replays them', async () => {
     const { Animations } = features;
     render(<Animations {...Animations.args} />);
-    expect(await screen.findAllByRole('graphics-document')).toHaveLength(4);
+    expect(await screen.findAllByRole('graphics-document')).toHaveLength(3);
     await userEvent.click(screen.getByRole('button', { name: 'Replay' }));
-    expect(await screen.findAllByRole('graphics-document')).toHaveLength(4);
+    expect(await screen.findAllByRole('graphics-document')).toHaveLength(3);
   });
 });
 
@@ -74,12 +72,10 @@ describe('Histogram story data', () => {
     expect(deliveryData.every(({ deliveryDays }) => deliveryDays > 0 && deliveryDays < 14)).toBe(true);
     expect(examScoreData.every(({ score }) => score >= 0 && score < 100)).toBe(true);
     expect(residentAgeData.every(({ age }) => Number.isInteger(age) && age >= 0 && age < 100)).toBe(true);
-    expect(sessionData.every(({ pagesViewed }) => Number.isInteger(pagesViewed) && pagesViewed >= 1)).toBe(true);
-    expect(homeSaleData.every(({ price }) => price >= 120000 && price <= 1190000)).toBe(true);
   });
 
   test('gives every example dataset unique row ids', () => {
-    [salaryData, orderData, deliveryData, examScoreData, residentAgeData, sessionData, homeSaleData].forEach((data) => {
+    [salaryData, orderData, deliveryData, examScoreData, residentAgeData].forEach((data) => {
       expect(new Set(data.map(({ id }) => id)).size).toBe(data.length);
     });
   });

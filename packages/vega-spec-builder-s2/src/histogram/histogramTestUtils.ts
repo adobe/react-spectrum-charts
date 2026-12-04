@@ -14,8 +14,6 @@ import { DEFAULT_COLOR_SCHEME, DEFAULT_METRIC, MARK_ID } from '@spectrum-charts/
 import { HistogramSpecOptions } from '../types/index.js';
 
 export const defaultHistogramOptions: HistogramSpecOptions = {
-  cellColors: 'sequentialCerulean9',
-  cellLegend: true,
   chartInspects: [],
   chartPopovers: [],
   color: { value: 'categorical-100' },
@@ -27,7 +25,6 @@ export const defaultHistogramOptions: HistogramSpecOptions = {
   index: 0,
   interactiveMarkName: undefined,
   isDrawInAnimate: false,
-  layout: 'stacked',
   markType: 'histogram',
   metric: DEFAULT_METRIC,
   name: 'histogram0',
@@ -44,9 +41,4 @@ export const interactiveHistogramOptions: HistogramSpecOptions = {
 export const colorSplitHistogramOptions: HistogramSpecOptions = {
   ...defaultHistogramOptions,
   color: 'series',
-};
-
-export const histogram2DOptions: HistogramSpecOptions = {
-  ...defaultHistogramOptions,
-  yMetric: 'y',
 };

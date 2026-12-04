@@ -75,12 +75,10 @@ const coversAny =
     coverage.some((entry) => components.has(getCoverageComponent(entry)));
 const coversHistogramProp = ({ coverage }: Variation): boolean =>
   coverage.some((entry) => /^[a-z]/.test(getCoverageComponent(entry)));
-const isTwoDimensional = ({ coverage }: Variation): boolean => coverage.some((entry) => entry.startsWith('yMetric'));
 
 const histogramVariationFilters: VariationFilter[] = [
   { label: 'All', value: 'all', matches: () => true },
   { label: 'Histogram props', value: 'histogram', matches: coversHistogramProp },
-  { label: '2D', value: '2d', matches: isTwoDimensional },
   { label: 'Children', value: 'children', matches: coversAny(HISTOGRAM_CHILDREN) },
   { label: 'Siblings & Chart', value: 'siblings', matches: coversAny(SIBLINGS) },
 ];
@@ -98,18 +96,6 @@ const inspectContent = (datum: Datum): ReactNode => (
     </div>
     <div>count: {String(datum.count)}</div>
     <div>percent: {(Number(datum.percent) * 100).toFixed(1)}%</div>
-  </div>
-);
-
-const inspect2DContent = (datum: Datum): ReactNode => (
-  <div>
-    <div>
-      x {String(datum.binStart)}–{String(datum.binEnd)}
-    </div>
-    <div>
-      y {String(datum.yBinStart)}–{String(datum.yBinEnd)}
-    </div>
-    <div>count: {String(datum.count)}</div>
   </div>
 );
 
@@ -226,7 +212,6 @@ const binVariations: Variation[] = [
       'metric=value',
       'binCount=auto',
       'color={value:categorical-100}',
-      'layout=stacked',
       'orientation=vertical',
       'yValue=count',
       'cumulative=false',
@@ -248,14 +233,14 @@ const binVariations: Variation[] = [
   {
     id: 'escaped-metric',
     title: 'Metric and series names with spaces',
-    description: 'Binning, dodging and density curves accept field names containing spaces and hyphens.',
+    description: 'Binning, stacking and density curves accept field names containing spaces and hyphens.',
     dataset: 'standard',
-    coverage: ['metric=response time', 'color=client-type', 'layout=dodged', 'densityCurve=true'],
+    coverage: ['metric=response time', 'color=client-type', 'densityCurve=true'],
     render: () => (
       <HistogramVariationChart
         data={(data) => data.map((row) => ({ ...row, 'response time': row.value, 'client-type': row.series }))}
-        histogramProps={{ metric: 'response time', color: 'client-type', layout: 'dodged', densityCurve: true }}
-        legend={() => <Legend highlight />}
+        histogramProps={{ metric: 'response time', color: 'client-type', densityCurve: true }}
+        legend={() => <Legend highlight isToggleable />}
       />
     ),
   },
@@ -282,7 +267,7 @@ const binVariations: Variation[] = [
   {
     id: 'bin-count-many',
     title: 'Many bins',
-    description: 'At most 40 bins.',
+    description: 'At most 40 bins; narrow bars get squarer corners than the default bins.',
     dataset: 'standard',
     coverage: ['binCount=40'],
     render: () => <HistogramVariationChart histogramProps={{ binCount: 40 }} />,
@@ -422,9 +407,7 @@ const weightVariations: Variation[] = [
     coverage: ['weight=duration', 'yValue=percent'],
     render: () => (
       <HistogramVariationChart
-        data={(data) =>
-          data.map((row, index) => ({ ...row, duration: (index % 3) - 1 }))
-        }
+        data={(data) => data.map((row, index) => ({ ...row, duration: (index % 3) - 1 }))}
         histogramProps={{ weight: 'duration', yValue: 'percent' }}
         axes={percentAxes}
       />
@@ -435,7 +418,7 @@ const weightVariations: Variation[] = [
     title: 'Weighted stacked series',
     description: 'Each series’ summed `duration`, stacked per bin.',
     dataset: 'standard',
-    coverage: ['weight=duration', 'color=series', 'layout=stacked'],
+    coverage: ['weight=duration', 'color=series'],
     render: () => (
       <HistogramVariationChart histogramProps={{ weight: 'duration', color: 'series' }} legend={seriesLegend} />
     ),
@@ -481,24 +464,10 @@ const orientationVariations: Variation[] = [
     title: 'Horizontal stacked series',
     description: 'Series stack left to right within each bin.',
     dataset: 'standard',
-    coverage: ['orientation=horizontal', 'color=series', 'layout=stacked'],
+    coverage: ['orientation=horizontal', 'color=series'],
     render: () => (
       <HistogramVariationChart
         histogramProps={{ orientation: 'horizontal', color: 'series' }}
-        axes={horizontalAxes}
-        legend={seriesLegend}
-      />
-    ),
-  },
-  {
-    id: 'horizontal-dodged',
-    title: 'Horizontal dodged series',
-    description: 'Series sit one above another within each bin.',
-    dataset: 'standard',
-    coverage: ['orientation=horizontal', 'color=series', 'layout=dodged'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ orientation: 'horizontal', color: 'series', layout: 'dodged' }}
         axes={horizontalAxes}
         legend={seriesLegend}
       />
@@ -559,58 +528,8 @@ const colorVariations: Variation[] = [
     title: 'Stacked series',
     description: 'One color per series, stacked within each shared bin.',
     dataset: 'standard',
-    coverage: ['color=series', 'layout=stacked', 'Legend'],
+    coverage: ['color=series', 'Legend'],
     render: () => <HistogramVariationChart histogramProps={{ color: 'series' }} legend={seriesLegend} />,
-  },
-  {
-    id: 'layout-overlaid',
-    title: 'Overlaid series',
-    description: 'Series share the baseline and are semi-transparent.',
-    dataset: 'standard',
-    coverage: ['color=series', 'layout=overlaid', 'Legend'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ color: 'series', layout: 'overlaid' }} legend={seriesLegend} />
-    ),
-  },
-  {
-    id: 'layout-overlaid-static',
-    title: 'Overlaid without series',
-    description: 'With a static color, overlaid looks the same as stacked.',
-    dataset: 'standard',
-    coverage: ['layout=overlaid'],
-    render: () => <HistogramVariationChart histogramProps={{ layout: 'overlaid' }} />,
-  },
-  {
-    id: 'layout-dodged',
-    title: 'Dodged series',
-    description: 'Series sit side by side within each bin.',
-    dataset: 'standard',
-    coverage: ['color=series', 'layout=dodged', 'Legend'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ color: 'series', layout: 'dodged' }} legend={seriesLegend} />
-    ),
-  },
-  {
-    id: 'layout-dodged-percent',
-    title: 'Dodged percent',
-    description: 'Each series’ shares sum to 100%, side by side per bin.',
-    dataset: 'standard',
-    coverage: ['color=series', 'layout=dodged', 'yValue=percent'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ color: 'series', layout: 'dodged', yValue: 'percent' }}
-        axes={percentAxes}
-        legend={seriesLegend}
-      />
-    ),
-  },
-  {
-    id: 'layout-dodged-static',
-    title: 'Dodged without series',
-    description: 'With a static color, dodged looks the same as stacked.',
-    dataset: 'standard',
-    coverage: ['layout=dodged'],
-    render: () => <HistogramVariationChart histogramProps={{ layout: 'dodged' }} />,
   },
 ];
 
@@ -628,49 +547,9 @@ const densityCurveVariations: Variation[] = [
     title: 'Density curve over stacked series',
     description: 'Stacked series get one neutral curve for the whole histogram.',
     dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=stacked'],
+    coverage: ['densityCurve=true', 'color=series'],
     render: () => (
       <HistogramVariationChart histogramProps={{ densityCurve: true, color: 'series' }} legend={seriesLegend} />
-    ),
-  },
-  {
-    id: 'density-curve-overlaid',
-    title: 'Density curves over overlaid series',
-    description: 'Overlaid series get one curve each in the series color.',
-    dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=overlaid', 'Legend.highlight=true'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ densityCurve: true, color: 'series', layout: 'overlaid' }}
-        legend={() => <Legend title="Series" highlight />}
-      />
-    ),
-  },
-  {
-    id: 'density-curve-dodged',
-    title: 'Density curves over dodged series',
-    description: 'Dodged series get one curve each in the series color.',
-    dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=dodged', 'Legend.isToggleable=true'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ densityCurve: true, color: 'series', layout: 'dodged' }}
-        legend={() => <Legend title="Series" highlight isToggleable />}
-      />
-    ),
-  },
-  {
-    id: 'density-curve-controlled',
-    title: 'Controlled density-curve highlight',
-    description: 'The first series stays emphasized while the other curves and bars fade.',
-    dataset: 'standard',
-    coverage: ['densityCurve=true', 'color=series', 'layout=overlaid', 'Chart.highlightedSeries'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ densityCurve: true, color: 'series', layout: 'overlaid' }}
-        chartProps={(data) => ({ highlightedSeries: data[0]?.series })}
-        legend={seriesLegend}
-      />
     ),
   },
   {
@@ -807,27 +686,7 @@ const yValueVariations: Variation[] = [
   },
 ];
 
-const twoDimensionalAxes = customAxes({}, { title: 'y', numberFormat: 'shortNumber' });
-
-const twoDimensionalVariations: Variation[] = [
-  {
-    id: 'two-d',
-    title: '2D histogram',
-    description: 'A grid of cells binned on value and y, colored by count, with a gradient legend titled "Count".',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellColors=sequentialCerulean9', 'cellLegend=true', 'cellLegendTitle=auto'],
-    render: () => <HistogramVariationChart histogramProps={{ yMetric: 'y' }} axes={twoDimensionalAxes} />,
-  },
-  {
-    id: 'two-d-bin-count',
-    title: '2D with few bins',
-    description: 'At most 5 bins on each axis.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'binCount=5', 'yBinCount=5'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ yMetric: 'y', binCount: 5, yBinCount: 5 }} axes={twoDimensionalAxes} />
-    ),
-  },
+const drawInVariations: Variation[] = [
   {
     id: 'draw-in-sweep',
     title: 'Sweep draw-in',
@@ -843,144 +702,6 @@ const twoDimensionalVariations: Variation[] = [
     dataset: 'standard',
     coverage: ['drawInEffect=fade'],
     render: () => <HistogramVariationChart histogramProps={{ drawInEffect: 'fade' }} />,
-  },
-  {
-    id: 'two-d-draw-in-sweep',
-    title: '2D sweep draw-in',
-    description: 'Cells fade in from left to right.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'drawInEffect=sweep'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ yMetric: 'y', drawInEffect: 'sweep' }} axes={twoDimensionalAxes} />
-    ),
-  },
-  {
-    id: 'two-d-bin-size',
-    title: '2D with fixed y bin size',
-    description: 'Round y bin width that splits the y range into about 6 bins.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'yBinSize=range/6'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={(data) => ({ yMetric: 'y', yBinSize: getRoundBinSize(data, 6, 'y') })}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-extent',
-    title: '2D with y extent',
-    description: 'Bins y only between its 10th and 90th percentiles.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'yExtent=[p10,p90]'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={(data) => ({
-          yMetric: 'y',
-          yExtent: [getQuantile(data, 0.1, 'y'), getQuantile(data, 0.9, 'y')],
-        })}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-cell-colors-magma',
-    title: '2D Magma cells',
-    description: 'Cells use the 9-step Magma scheme.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellColors=sequentialMagma9'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y', cellColors: 'sequentialMagma9' }}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-cell-colors-viridis',
-    title: '2D Viridis cells, 16 steps',
-    description: 'Cells use the 16-step Viridis scheme.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellColors=sequentialViridis16'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y', cellColors: 'sequentialViridis16' }}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-cell-colors-forest',
-    title: '2D Forest cells, 5 steps',
-    description: 'Cells use the 5-step Forest scheme.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellColors=sequentialForest5'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y', cellColors: 'sequentialForest5' }}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-legend-title',
-    title: '2D custom legend title',
-    description: 'The cell legend is titled "Sessions" instead of "Count".',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellLegendTitle=Sessions'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y', cellLegendTitle: 'Sessions' }}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-no-legend',
-    title: '2D without legend',
-    description: 'cellLegend={false} hides the gradient legend and the cells take its space.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'cellLegend=false'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ yMetric: 'y', cellLegend: false }} axes={twoDimensionalAxes} />
-    ),
-  },
-  {
-    id: 'two-d-weight',
-    title: '2D weighted',
-    description: 'Cells are colored by summed `duration`; the legend is auto-titled "Sum of duration".',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'weight=duration', 'cellLegendTitle=auto'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ yMetric: 'y', weight: 'duration' }} axes={twoDimensionalAxes} />
-    ),
-  },
-  {
-    id: 'two-d-ignores-1d-props',
-    title: '2D ignores 1D-only props',
-    description: 'orientation, densityCurve and yValue have no effect, so this matches the 2D histogram.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'orientation=horizontal', 'densityCurve=true', 'yValue=percent'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y', orientation: 'horizontal', densityCurve: true, yValue: 'percent' }}
-        axes={twoDimensionalAxes}
-      />
-    ),
-  },
-  {
-    id: 'two-d-dark',
-    title: '2D dark color scheme',
-    description: 'The sequential cell scale keeps contrast on a dark background.',
-    dataset: 'standard',
-    coverage: ['yMetric=y', 'Chart.colorScheme=dark'],
-    render: () => (
-      <HistogramVariationChart
-        histogramProps={{ yMetric: 'y' }}
-        axes={twoDimensionalAxes}
-        chartProps={{ backgroundColor: 'gray-25', colorScheme: 'dark' }}
-      />
-    ),
   },
 ];
 
@@ -1006,18 +727,6 @@ const interactionVariations: Variation[] = [
     render: () => (
       <HistogramVariationChart histogramProps={{ color: 'series' }} legend={seriesLegend}>
         <ChartInspect>{inspectContent}</ChartInspect>
-      </HistogramVariationChart>
-    ),
-  },
-  {
-    id: 'inspect-two-d',
-    title: 'Inspect 2D cells',
-    description: 'Hovering a cell shows its x and y bins and count.',
-    dataset: 'standard',
-    coverage: ['ChartInspect.children', 'yMetric=y'],
-    render: () => (
-      <HistogramVariationChart histogramProps={{ yMetric: 'y' }} axes={twoDimensionalAxes}>
-        <ChartInspect>{inspect2DContent}</ChartInspect>
       </HistogramVariationChart>
     ),
   },
@@ -1267,7 +976,7 @@ export const histogramVariations: Variation[] = [
   ...colorVariations,
   ...yValueVariations,
   ...densityCurveVariations,
-  ...twoDimensionalVariations,
+  ...drawInVariations,
   ...interactionVariations,
   ...siblingVariations,
 ];
@@ -1292,12 +1001,9 @@ export const HistogramDashboard = (): ReactElement => (
 
 const histogramCoverage: PropCoverage<HistogramProps> = {
   binAnchor: ['bin-anchor', 'bin-anchor-zero', 'bin-anchor-edges-ignored'],
-  binCount: ['defaults', 'bin-count-few', 'bin-count-many', 'bin-size-overrides-count', 'two-d-bin-count'],
+  binCount: ['defaults', 'bin-count-few', 'bin-count-many', 'bin-size-overrides-count'],
   binEdges: ['bin-edges', 'bin-edges-overrides', 'y-density-edges', 'bin-anchor-edges-ignored', 'density-curve-edges'],
   binSize: ['bin-size', 'bin-size-overrides-count', 'bin-edges-overrides', 'bin-anchor'],
-  cellColors: ['two-d', 'two-d-cell-colors-magma', 'two-d-cell-colors-viridis', 'two-d-cell-colors-forest'],
-  cellLegend: ['two-d', 'two-d-no-legend'],
-  cellLegendTitle: ['two-d', 'two-d-legend-title', 'two-d-weight'],
   children: ['inspect-default', 'popover-default'],
   color: ['defaults', 'color-static', 'color-series'],
   cumulative: [
@@ -1313,42 +1019,21 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
     'defaults',
     'density-curve',
     'density-curve-stacked',
-    'density-curve-overlaid',
-    'density-curve-dodged',
     'density-curve-percent',
     'density-curve-density',
     'density-curve-cumulative',
     'density-curve-edges',
     'density-curve-edges-count',
-    'density-curve-controlled',
     'extent-inner',
     'horizontal-density-curve',
     'weight-density-curve',
   ],
-  drawInEffect: ['defaults', 'draw-in-sweep', 'draw-in-fade', 'two-d-draw-in-sweep', 'horizontal-draw-in-sweep'],
+  drawInEffect: ['defaults', 'draw-in-sweep', 'draw-in-fade', 'horizontal-draw-in-sweep'],
   extent: ['extent-inner', 'extent-wide', 'bin-edges-overrides'],
-  layout: [
-    'defaults',
-    'color-series',
-    'layout-overlaid',
-    'layout-overlaid-static',
-    'layout-dodged',
-    'layout-dodged-percent',
-    'layout-dodged-static',
-    'horizontal-dodged',
-  ],
   metric: ['defaults', 'custom-metric', 'escaped-metric', 'invalid-observations', 'shared-scales'],
   name: ['defaults', 'named-interactive', 'shared-scales'],
   onClick: ['on-click'],
-  orientation: [
-    'defaults',
-    'horizontal',
-    'horizontal-stacked',
-    'horizontal-dodged',
-    'horizontal-density-curve',
-    'horizontal-percent',
-    'two-d-ignores-1d-props',
-  ],
+  orientation: ['defaults', 'horizontal', 'horizontal-stacked', 'horizontal-density-curve', 'horizontal-percent'],
   weight: [
     'weight-sum',
     'weight-percent',
@@ -1356,22 +1041,6 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
     'weight-series',
     'weight-cumulative',
     'weight-density-curve',
-    'two-d-weight',
-  ],
-  yBinCount: ['two-d-bin-count'],
-  yBinSize: ['two-d-bin-size'],
-  yExtent: ['two-d-extent'],
-  yMetric: [
-    'two-d',
-    'two-d-bin-count',
-    'two-d-bin-size',
-    'two-d-extent',
-    'two-d-cell-colors-magma',
-    'two-d-no-legend',
-    'two-d-weight',
-    'two-d-ignores-1d-props',
-    'two-d-dark',
-    'inspect-two-d',
   ],
   yValue: [
     'defaults',
@@ -1385,7 +1054,7 @@ const histogramCoverage: PropCoverage<HistogramProps> = {
   ],
 };
 const chartInspectCoverage: PropCoverage<ChartInspectProps> = {
-  children: ['inspect-default', 'inspect-series', 'inspect-two-d'],
+  children: ['inspect-default', 'inspect-series'],
   excludeDataKeys: { skip: 'Not read by the Histogram spec builder; bins aggregate rows' },
   highlightBy: { skip: 'Not read by the Histogram spec builder; only the hovered bin stays emphasized' },
   targets: { skip: 'Histogram has no dimension hover area; only the default item target applies' },
@@ -1425,10 +1094,10 @@ const axisCoverage: SiblingCoverage<AxisProps> = {
   ],
 };
 const legendCoverage: SiblingCoverage<LegendProps> = {
-  highlight: ['density-curve-overlaid', 'density-curve-dodged', 'escaped-metric'],
-  isToggleable: ['density-curve-dodged'],
+  highlight: ['escaped-metric'],
+  isToggleable: ['escaped-metric'],
   position: ['color-series', 'legend-position'],
-  title: ['color-series', 'legend-position', 'layout-dodged', 'horizontal-dodged'],
+  title: ['color-series', 'legend-position', 'horizontal-stacked'],
 };
 const titleCoverage: SiblingCoverage<TitleProps> = {
   text: ['chart-title'],
@@ -1436,12 +1105,11 @@ const titleCoverage: SiblingCoverage<TitleProps> = {
 const chartCoverage: SiblingCoverage<ChartProps> = {
   animations: { skip: 'Covered by the dashboard animation switch' },
   animationTypes: { skip: 'Covered by the dashboard animation switch' },
-  backgroundColor: ['dark-background', 'two-d-dark'],
+  backgroundColor: ['dark-background'],
   colors: ['chart-colors'],
-  colorScheme: ['dark-background', 'two-d-dark'],
+  colorScheme: ['dark-background'],
   emptyStateText: ['empty-state'],
   loading: ['loading'],
-  highlightedSeries: ['density-curve-controlled'],
   locale: ['locale'],
   renderer: { skip: 'Covered by the dashboard Renderer control' },
 };

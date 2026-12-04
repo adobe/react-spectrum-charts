@@ -2,14 +2,12 @@
 stage: lab
 sidebar_position: 10
 title: Histogram
-description: Histograms that show how a numeric field is distributed by counting or summing rows in bins, as counts, shares, densities, density curves, or a 2D grid.
+description: Histograms that show how a numeric field is distributed by counting or summing rows in bins, as counts, shares, or densities, with an optional density curve.
 ---
 
 import { PropsTable } from '@site/src/components/PropsTable';
 import { DataCode } from '@site/src/components/examples/DataCode';
 import {
-  Histogram2DCellsPlayground,
-  Histogram2DPlayground,
   HistogramAnimationPlayground,
   HistogramAxisPlayground,
   HistogramBinAnchorPlayground,
@@ -117,13 +115,8 @@ last are ignored. Wide bins collect more rows just because they're wide, so pair
 ## Series
 
 Set `color` to a field to split the histogram into one series per value, each in the next color of
-the chart's `colors`. Every series uses the same bins. `layout` sets how series share a bin:
-
-- `stacked` (default) stacks series on top of each other, so each stack is the overall
-  distribution.
-- `overlaid` draws every series from the baseline at 60% opacity, so you can compare their shapes.
-- `dodged` splits each bin's width between the series and draws their bars side by side, so you can
-  compare series bin by bin without bars covering each other.
+the chart's `colors`. Every series uses the same bins, and the series stack on top of each other
+in each bin, so each stack is the overall distribution.
 
 Without a field, every bar uses one static color, `categorical-100`. Pass `{ value: 'gray-700' }`
 or another color token for a different static color.
@@ -135,9 +128,8 @@ or another color token for a different static color.
 `yValue` sets what each bar's height measures:
 
 - `count` (default) is the number of rows in the bin.
-- `percent` is the bin's share of rows, from 0 to 1. Stacked series share the overall total, so
-  the whole stack adds up to 1; overlaid and dodged series each use their own total, so each
-  series adds up to 1 and series of different sizes compare fairly.
+- `percent` is the bin's share of rows, from 0 to 1. Series share the overall total, so the
+  whole stack adds up to 1.
 - `density` is the share divided by the bin width, so bar area, not height, shows the share. Use it
   with uneven bins.
 
@@ -162,8 +154,6 @@ Zero-weight rows still contribute to `count`, but not to the total weight.
 
 <HistogramWeightPlayground />
 
-`weight` also works in [2D histograms](#2d-histogram), where it colors cells by their sum.
-
 ## Orientation
 
 `orientation` sets which way bars grow:
@@ -173,7 +163,6 @@ Zero-weight rows still contribute to `count`, but not to the total weight.
 
 In a horizontal histogram, the count axis is the bottom or top `Axis`: it gets the automatic
 title and percentage labels, and the bin field's title goes on the left or right `Axis`.
-`orientation` doesn't apply to 2D histograms.
 
 <HistogramOrientationPlayground />
 
@@ -182,59 +171,26 @@ title and percentage labels, and the bin field's title goes on the left or right
 Set `densityCurve` to draw a smoothed estimate of the distribution (a kernel density estimate) as a
 line over the bars. The curve is scaled to match the bars, whether they show counts, shares,
 densities, or cumulative values, so it reads on the same axis. It shows the overall shape without
-the steps that the choice of bins adds.
-
-- With one series, or with stacked series, there's a single neutral line for the whole histogram.
-- With overlaid or dodged series, each series gets its own line in the series color.
-- The curve uses only the observations retained by `extent` or `binEdges`, just like the bars.
-- Per-series curves follow legend and controlled series highlighting, and fade in during draw-in.
+the steps that the choice of bins adds. There's a single neutral line for the whole histogram,
+even when a `color` field splits it into series.
+The curve uses only the observations retained by `extent` or `binEdges`, just like the bars.
 
 <HistogramDensityCurvePlayground />
 
-The curve isn't drawn with `weight`, in 2D histograms, or with `binEdges` unless `yValue="density"`
-or `cumulative` is set, since uneven bins have no single bin width to scale it to.
-
-## 2D histogram
-
-Set `yMetric` to a second numeric field to bin both fields into a grid. Each cell is colored by its
-row count, or by its sum when `weight` is set, from light for few rows to dark for many; cells
-without rows aren't drawn. Rows where either field isn't a finite number are left out.
-
-- `binCount`, `binSize`, `extent`, and `binAnchor` bin the x field.
-- `yBinCount`, `yBinSize`, and `yExtent` do the same for the y field, with the same defaults.
-
-`color`, `layout`, `yValue`, `cumulative`, `orientation`, and `densityCurve` don't apply to 2D
-histograms.
-
-<Histogram2DPlayground />
-
-### Cell colors and legend
-
-- `cellColors` sets the sequential color scheme for the cells: `sequentialCerulean`,
-  `sequentialForest`, `sequentialMagma`, `sequentialRose`, or `sequentialViridis`, each with 5, 9,
-  or 16 steps, for example `sequentialViridis16`. It defaults to `sequentialCerulean9`.
-- `cellLegend` shows a gradient legend on the right of the chart for the cell colors (default
-  `true`). Set it to `false` to hide it, for example when a `ChartInspect` shows the counts.
-- `cellLegendTitle` sets the legend's title. It defaults to a localized "Count", or "Sum of" and
-  the field name when `weight` is set.
-
-<Histogram2DCellsPlayground />
-
-The cell legend is separate from `Legend`, which lists the series of a `color` field and doesn't
-apply to 2D histograms.
+The curve isn't drawn with `weight`, or with `binEdges` unless `yValue="density"` or `cumulative`
+is set, since uneven bins have no single bin width to scale it to.
 
 ## Axis
 
 The count axis is the left or right `Axis`, or the bottom or top `Axis` in a
 [horizontal histogram](#orientation). Without a `title`, it gets a localized title for what the
 bars measure: "Count", "Sum of" and the `weight` field, "Percent", "Density", "Cumulative count",
-or "Cumulative percent". Pass `title` to use your own, for example "Requests". 2D histograms don't
-add a title, since the y axis shows the second field.
+or "Cumulative percent". Pass `title` to use your own, for example "Requests".
 
 `percent` values, and cumulative shares (`cumulative` with `yValue="percent"` or `"density"`), go
 from 0 to 1, so the count axis labels them as percentages unless you set its `labelFormat`.
 
-Bars and cells are clipped to the plot area, so a fixed axis `range` that's narrower than the bins
+Bars are clipped to the plot area, so a fixed axis `range` that's narrower than the bins
 cuts bars off at the edge instead of drawing them over the axis.
 
 <HistogramAxisPlayground />
@@ -274,16 +230,15 @@ but let users toggle them, set `defaultHiddenSeries` on a toggleable `Legend` in
 Add `ChartInspect` to show details on hover and `ChartPopover` to show details on click. Pass a
 function as children that takes the hovered bin's row and returns the content. Each bin row has:
 
-| Field | Value |
-| --- | --- |
-| `binStart`, `binEnd` | The bin's range on the x axis. |
-| `count` | Rows in the bin. |
-| `sum` | The total of the `weight` field in the bin, when `weight` is set. |
-| `percent` | The bin's share of rows (or of the total weight), from 0 to 1, using the same total as `yValue="percent"`. |
-| `density` | `percent` divided by the bin width (1D only). |
+| Field                                  | Value                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `binStart`, `binEnd`                   | The bin's range on the x axis.                                                                                |
+| `count`                                | Rows in the bin.                                                                                              |
+| `sum`                                  | The total of the `weight` field in the bin, when `weight` is set.                                             |
+| `percent`                              | The bin's share of rows (or of the total weight), from 0 to 1, using the same total as `yValue="percent"`.    |
+| `density`                              | `percent` divided by the bin width.                                                                           |
 | `cumulativeCount`, `cumulativePercent` | Running totals from the lowest bin, when `cumulative` is set. With `weight`, `cumulativeCount` adds up `sum`. |
-| `yBinStart`, `yBinEnd` | The cell's range on the y axis, in a 2D histogram. |
-| The `color` field | The bin's series, when `color` is a field. |
+| The `color` field                      | The bin's series, when `color` is a field.                                                                    |
 
 Hovering a bin fades the other bins, and the bin with an open popover stays highlighted while the
 others fade. `rightClick` on `ChartPopover` opens it on right-click instead.
@@ -298,10 +253,7 @@ See [Interaction](./interaction.mdx) for more about inspects and popovers.
 requests in that bin.
 
 ```tsx
-<Histogram
-  metric="responseTime"
-  onClick={(datum) => showRequests(datum.binStart, datum.binEnd)}
-/>
+<Histogram metric="responseTime" onClick={(datum) => showRequests(datum.binStart, datum.binEnd)} />
 ```
 
 ## Animation
@@ -314,8 +266,7 @@ chart mounts, and `drawInEffect` on `Histogram` sets how:
   top in a horizontal histogram. It takes slightly longer, 850ms.
 - `fade` fades bars in at full height over 700ms.
 
-In 2D histograms, `grow` grows cells out from their centers, `sweep` fades cells in from left to
-right, and `fade` fades them all in together. A density curve fades in alongside the bars.
+A density curve fades in alongside the bars.
 
 <HistogramAnimationPlayground />
 

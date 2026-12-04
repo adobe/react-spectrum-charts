@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import React, { Children, ComponentProps, ReactElement, ReactNode, isValidElement } from 'react';
+import React, { Children, ReactElement, ReactNode, isValidElement } from 'react';
 
 import { Content, Heading, Text } from '@react-spectrum/s2';
 import { Axis, ChartInspect, ChartPopover, Legend, Title } from '@spectrum-charts/react-spectrum-charts-s2';
@@ -31,7 +31,6 @@ const AXIS_TITLE_SIZE = 30;
 const SIDE_LEGEND_WIDTH = 120;
 const BOTTOM_LEGEND_HEIGHT = 59;
 const TITLE_HEIGHT = 34;
-const CELL_LEGEND_WIDTH = 64;
 
 const findElement = (node: ReactNode, name: string): ReactElement<Record<string, unknown>> | undefined => {
   for (const child of Children.toArray(node)) {
@@ -59,20 +58,18 @@ const findElements = (node: ReactNode, name: string): ReactElement<Record<string
 const getHistogramPreviewSize = (element: ReactElement): PreviewSize => {
   const children = (element.props as { children?: ReactNode }).children;
   const histogram = findElement(children, 'Histogram');
-  const is2D = Boolean(histogram?.props.yMetric);
   const countPositions = histogram?.props.orientation === 'horizontal' ? ['bottom', 'top'] : ['left', 'right'];
   let width = PLOT_WIDTH + EDGE;
   let height = PLOT_HEIGHT;
   for (const axis of findElements(children, 'Axis')) {
     const position = String(axis.props.position);
     const isVertical = ['left', 'right'].includes(position);
-    // 1D histograms add a title to count axes that don't set one.
-    const hasTitle = axis.props.title !== undefined || (countPositions.includes(position) && !is2D);
+    // Histograms add a title to count axes that don't set one.
+    const hasTitle = axis.props.title !== undefined || countPositions.includes(position);
     const titleSize = hasTitle ? AXIS_TITLE_SIZE : 0;
     if (isVertical) width += VERTICAL_AXIS_WIDTH + titleSize;
     else height += HORIZONTAL_AXIS_HEIGHT + titleSize;
   }
-  if (is2D && histogram?.props.cellLegend !== false) width += CELL_LEGEND_WIDTH;
   const legend = findElement(children, 'Legend');
   const legendPosition = (legend?.props.position as string | undefined) ?? 'bottom';
   if (legend && ['left', 'right'].includes(legendPosition)) width += SIDE_LEGEND_WIDTH;
@@ -81,17 +78,10 @@ const getHistogramPreviewSize = (element: ReactElement): PreviewSize => {
   return { width: Math.min(width, MAX_PREVIEW_WIDTH), height };
 };
 
-type Layout = 'stacked' | 'overlaid' | 'dodged';
 type YValue = 'count' | 'percent' | 'density';
 type LegendPosition = 'right' | 'bottom' | 'left' | 'top';
 type AnimationType = 'hover' | 'drawIn';
 type DrawInEffect = 'grow' | 'sweep' | 'fade';
-type CellColors = NonNullable<ComponentProps<typeof Histogram>['cellColors']>;
-
-const LAYOUTS: Layout[] = ['stacked', 'overlaid', 'dodged'];
-const CELL_COLORS: CellColors[] = ['Cerulean', 'Forest', 'Magma', 'Rose', 'Viridis'].flatMap((name) =>
-  ['5', '9', '16'].map((steps) => `sequential${name}${steps}` as CellColors)
-);
 
 /** Converts a "none" or "auto" select value to undefined. */
 const optional = (value: unknown) => (!value || value === 'none' || value === 'auto' ? undefined : String(value));
@@ -107,9 +97,6 @@ const toNumbers = (value: unknown) => optional(value)?.split(', ').map(Number);
 
 /** Converts a comma-separated select value to a [min, max] range. */
 const toRange = (value: unknown) => toNumbers(value) as [number, number] | undefined;
-
-/** Converts a layout select value to a prop, leaving out the default. */
-const toLayout = (value: unknown) => (value && value !== 'stacked' ? (value as Layout) : undefined);
 
 const SLA_EDGES = '0, 100, 250, 500, 1000, 1600';
 
@@ -148,26 +135,8 @@ const weightInspectContent = withSource(
   '(datum) => (\n  <div>\n    {datum.binStart}–{datum.binEnd} ms: {datum.sum} KB in {datum.count} requests\n  </div>\n)'
 );
 
-const cellInspectContent = withSource(
-  (datum: Record<string, unknown>) => (
-    <div>
-      {String(datum.binStart)}–{String(datum.binEnd)} ms, {String(datum.yBinStart)}–{String(datum.yBinEnd)} KB:{' '}
-      {String(datum.count)} requests
-    </div>
-  ),
-  "(datum) => (\n  <div>\n    {datum.binStart}–{datum.binEnd} ms, {datum.yBinStart}–{datum.yBinEnd} KB:{' '}\n    {datum.count} requests\n  </div>\n)"
-);
-
 const histogramControls: PlaygroundControl[] = [
   { group: 'Histogram', name: 'color', type: 'select', options: ['static', 'endpoint'], defaultValue: 'endpoint' },
-  {
-    group: 'Histogram',
-    name: 'layout',
-    type: 'select',
-    options: LAYOUTS,
-    defaultValue: 'stacked',
-    isDisabled: ({ color }) => color !== 'endpoint',
-  },
   {
     group: 'Histogram',
     name: 'yValue',
@@ -203,7 +172,7 @@ export const HistogramPlayground = () => (
   <PropPlayground
     previewSize={getHistogramPreviewSize}
     controls={histogramControls}
-    render={({ color = 'endpoint', layout, yValue, legend, title = 'API response times' }) => {
+    render={({ color = 'endpoint', yValue, legend, title = 'API response times' }) => {
       const isSeries = color === 'endpoint';
       return (
         <Chart data={histogramResponseData}>
@@ -214,7 +183,6 @@ export const HistogramPlayground = () => (
             metric="responseTime"
             binSize={100}
             color={isSeries ? 'endpoint' : undefined}
-            layout={isSeries ? toLayout(layout) : undefined}
             yValue={yValue as YValue | undefined}
           />
           {isSeries && legend !== 'none' && <Legend position={legend as LegendPosition | undefined} />}
@@ -367,13 +335,6 @@ const colorControls: PlaygroundControl[] = [
     defaultValue: 'categorical-100',
     isDisabled: ({ color }) => color !== 'static',
   },
-  {
-    name: 'layout',
-    type: 'select',
-    options: LAYOUTS,
-    defaultValue: 'overlaid',
-    isDisabled: ({ color }) => color !== 'endpoint',
-  },
 ];
 
 /**
@@ -385,19 +346,14 @@ export const HistogramColorPlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={colorControls}
     component="Histogram"
-    render={({ color = 'endpoint', staticColor, layout = 'overlaid' }) => {
+    render={({ color = 'endpoint', staticColor }) => {
       const isSeries = color === 'endpoint';
       const fill = staticColor ? { value: String(staticColor) } : undefined;
       return (
         <Chart data={histogramResponseData}>
           <Axis position="left" grid />
           <Axis position="bottom" baseline title="Response time (ms)" />
-          <Histogram
-            metric="responseTime"
-            binSize={50}
-            color={isSeries ? 'endpoint' : fill}
-            layout={isSeries ? toLayout(layout) : undefined}
-          />
+          <Histogram metric="responseTime" binSize={50} color={isSeries ? 'endpoint' : fill} />
           {isSeries && <Legend />}
         </Chart>
       );
@@ -408,7 +364,6 @@ export const HistogramColorPlayground = () => (
 const yValueControls: PlaygroundControl[] = [
   { name: 'yValue', type: 'select', options: ['count', 'percent', 'density'], defaultValue: 'percent' },
   { name: 'cumulative', type: 'boolean', defaultValue: false },
-  { name: 'layout', type: 'select', options: LAYOUTS, defaultValue: 'overlaid' },
 ];
 
 /**
@@ -420,7 +375,7 @@ export const HistogramYValuePlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={yValueControls}
     component="Histogram"
-    render={({ yValue = 'percent', cumulative, layout = 'overlaid' }) => (
+    render={({ yValue = 'percent', cumulative }) => (
       <Chart data={histogramResponseData}>
         <Axis position="left" grid />
         <Axis position="bottom" baseline title="Response time (ms)" />
@@ -428,7 +383,6 @@ export const HistogramYValuePlayground = () => (
           metric="responseTime"
           binSize={100}
           color="endpoint"
-          layout={toLayout(layout)}
           yValue={yValue === 'count' ? undefined : (yValue as YValue)}
           cumulative={cumulative as boolean | undefined}
         />
@@ -477,13 +431,6 @@ export const HistogramWeightPlayground = () => (
 const orientationControls: PlaygroundControl[] = [
   { name: 'orientation', type: 'select', options: ['vertical', 'horizontal'], defaultValue: 'horizontal' },
   { name: 'color', type: 'select', options: ['static', 'endpoint'], defaultValue: 'static' },
-  {
-    name: 'layout',
-    type: 'select',
-    options: LAYOUTS,
-    defaultValue: 'stacked',
-    isDisabled: ({ color }) => color !== 'endpoint',
-  },
   { name: 'yValue', type: 'select', options: ['count', 'percent', 'density'], defaultValue: 'count' },
 ];
 
@@ -496,7 +443,7 @@ export const HistogramOrientationPlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={orientationControls}
     component="Histogram"
-    render={({ orientation = 'horizontal', color, layout, yValue }) => {
+    render={({ orientation = 'horizontal', color, yValue }) => {
       const isHorizontal = orientation === 'horizontal';
       const isSeries = color === 'endpoint';
       const binTitle = 'Response time (ms)';
@@ -509,7 +456,6 @@ export const HistogramOrientationPlayground = () => (
             binSize={100}
             orientation={isHorizontal ? 'horizontal' : undefined}
             color={isSeries ? 'endpoint' : undefined}
-            layout={isSeries ? toLayout(layout) : undefined}
             yValue={yValue as YValue | undefined}
           />
           {isSeries && <Legend />}
@@ -522,13 +468,6 @@ export const HistogramOrientationPlayground = () => (
 const densityCurveControls: PlaygroundControl[] = [
   { name: 'densityCurve', type: 'boolean', defaultValue: true },
   { name: 'color', type: 'select', options: ['static', 'endpoint'], defaultValue: 'endpoint' },
-  {
-    name: 'layout',
-    type: 'select',
-    options: LAYOUTS,
-    defaultValue: 'overlaid',
-    isDisabled: ({ color }) => color !== 'endpoint',
-  },
   { name: 'yValue', type: 'select', options: ['count', 'percent', 'density'], defaultValue: 'count' },
   { name: 'cumulative', type: 'boolean', defaultValue: false },
   { name: 'extent', type: 'select', options: ['auto', '0, 600'], defaultValue: 'auto' },
@@ -544,15 +483,7 @@ export const HistogramDensityCurvePlayground = () => (
     previewSize={getHistogramPreviewSize}
     controls={densityCurveControls}
     component="Histogram"
-    render={({
-      densityCurve = true,
-      color = 'endpoint',
-      layout = 'overlaid',
-      yValue,
-      cumulative,
-      extent,
-      highlight,
-    }) => {
+    render={({ densityCurve = true, color = 'endpoint', yValue, cumulative, extent, highlight }) => {
       const isSeries = color === 'endpoint';
       return (
         <Chart data={histogramResponseData}>
@@ -562,7 +493,6 @@ export const HistogramDensityCurvePlayground = () => (
             metric="responseTime"
             binSize={100}
             color={isSeries ? 'endpoint' : undefined}
-            layout={isSeries ? toLayout(layout) : undefined}
             yValue={yValue as YValue | undefined}
             cumulative={cumulative as boolean | undefined}
             densityCurve={(densityCurve as boolean) || undefined}
@@ -572,103 +502,6 @@ export const HistogramDensityCurvePlayground = () => (
         </Chart>
       );
     }}
-  />
-);
-
-const twoDControls: PlaygroundControl[] = [
-  { name: 'yMetric', type: 'select', options: ['none', 'payloadSize'], defaultValue: 'payloadSize' },
-  { name: 'binCount', type: 'select', options: ['auto', '10', '20'], defaultValue: '20' },
-  {
-    name: 'yBinCount',
-    type: 'select',
-    options: ['auto', '10', '20'],
-    defaultValue: 'auto',
-    isDisabled: ({ yMetric, yBinSize }) => yMetric === 'none' || yBinSize !== 'none',
-  },
-  {
-    name: 'yBinSize',
-    type: 'select',
-    options: ['none', '10', '20'],
-    defaultValue: 'none',
-    isDisabled: ({ yMetric }) => yMetric === 'none',
-  },
-  {
-    name: 'yExtent',
-    type: 'select',
-    options: ['auto', '0, 100'],
-    defaultValue: 'auto',
-    isDisabled: ({ yMetric }) => yMetric === 'none',
-  },
-];
-
-/**
- * Playground for 2D histograms that bin two numeric fields into a grid.
- * @returns playground element
- */
-export const Histogram2DPlayground = () => (
-  <PropPlayground
-    previewSize={getHistogramPreviewSize}
-    controls={twoDControls}
-    component="Histogram"
-    render={({ yMetric = 'payloadSize', binCount = '20', yBinCount, yBinSize, yExtent }) => {
-      const is2D = yMetric !== 'none';
-      const ySize = is2D ? toNumber(yBinSize) : undefined;
-      return (
-        <Chart data={histogramResponseData}>
-          <Axis position="left" grid title={is2D ? 'Payload size (KB)' : undefined} />
-          <Axis position="bottom" baseline title="Response time (ms)" />
-          <Histogram
-            metric="responseTime"
-            binCount={toNumber(binCount)}
-            yMetric={is2D ? String(yMetric) : undefined}
-            yBinCount={is2D && !ySize ? toNumber(yBinCount) : undefined}
-            yBinSize={ySize}
-            yExtent={is2D ? toRange(yExtent) : undefined}
-          >
-            <ChartInspect>{is2D ? cellInspectContent : inspectContent}</ChartInspect>
-          </Histogram>
-        </Chart>
-      );
-    }}
-  />
-);
-
-const cellControls: PlaygroundControl[] = [
-  { name: 'cellColors', type: 'select', options: CELL_COLORS, defaultValue: 'sequentialCerulean9' },
-  { name: 'cellLegend', type: 'boolean', defaultValue: true },
-  {
-    name: 'cellLegendTitle',
-    type: 'text',
-    defaultValue: '',
-    isDisabled: ({ cellLegend }) => cellLegend === false,
-  },
-];
-
-/**
- * Playground for the colors and color legend of 2D histogram cells.
- * @returns playground element
- */
-export const Histogram2DCellsPlayground = () => (
-  <PropPlayground
-    previewSize={getHistogramPreviewSize}
-    controls={cellControls}
-    component="Histogram"
-    render={({ cellColors, cellLegend, cellLegendTitle }) => (
-      <Chart data={histogramResponseData}>
-        <Axis position="left" grid title="Payload size (KB)" />
-        <Axis position="bottom" baseline title="Response time (ms)" />
-        <Histogram
-          metric="responseTime"
-          binCount={20}
-          yMetric="payloadSize"
-          cellColors={cellColors as CellColors | undefined}
-          cellLegend={cellLegend === false ? false : undefined}
-          cellLegendTitle={cellLegend === false ? undefined : optional(cellLegendTitle)}
-        >
-          <ChartInspect>{cellInspectContent}</ChartInspect>
-        </Histogram>
-      </Chart>
-    )}
   />
 );
 
@@ -855,18 +688,10 @@ const animationControls: PlaygroundControl[] = [
   },
   {
     group: 'Histogram',
-    name: 'yMetric',
-    type: 'select',
-    options: ['none', 'payloadSize'],
-    defaultValue: 'none',
-  },
-  {
-    group: 'Histogram',
     name: 'orientation',
     type: 'select',
     options: ['vertical', 'horizontal'],
     defaultValue: 'vertical',
-    isDisabled: ({ yMetric }) => yMetric === 'payloadSize',
   },
 ];
 
@@ -879,27 +704,21 @@ export const HistogramAnimationPlayground = () => (
     previewSize={getHistogramPreviewSize}
     replay
     controls={animationControls}
-    render={({ drawIn = true, drawInEffect, yMetric, orientation }) => {
+    render={({ drawIn = true, drawInEffect, orientation }) => {
       const animationTypes: AnimationType[] | undefined = drawIn ? undefined : ['hover'];
-      const is2D = optional(yMetric) !== undefined;
-      const isHorizontal = !is2D && orientation === 'horizontal';
+      const isHorizontal = orientation === 'horizontal';
       const binTitle = 'Response time (ms)';
       return (
         <Chart data={histogramResponseData} animationTypes={animationTypes}>
-          {isHorizontal ? (
-            <Axis position="left" baseline title={binTitle} />
-          ) : (
-            <Axis position="left" grid title={is2D ? 'Payload size (KB)' : undefined} />
-          )}
+          {isHorizontal ? <Axis position="left" baseline title={binTitle} /> : <Axis position="left" grid />}
           {isHorizontal ? <Axis position="bottom" grid /> : <Axis position="bottom" baseline title={binTitle} />}
           <Histogram
             metric="responseTime"
             binSize={50}
-            yMetric={optional(yMetric)}
             orientation={isHorizontal ? 'horizontal' : undefined}
             drawInEffect={drawIn ? (drawInEffect as DrawInEffect | undefined) : undefined}
           >
-            <ChartInspect>{is2D ? cellInspectContent : inspectContent}</ChartInspect>
+            <ChartInspect>{inspectContent}</ChartInspect>
           </Histogram>
         </Chart>
       );

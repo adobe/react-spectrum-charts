@@ -24,12 +24,10 @@ import {
   customerAgeData,
   deliveryData,
   examScoreData,
-  homeSaleData,
   orderData,
   residentAgeData,
   responseTimeData,
   salaryData,
-  sessionData,
 } from '../../storyShared/Histogram/data.js';
 import { bindWithProps } from '../../test-utils/index.js';
 import { HistogramProps } from '../../types/index.js';
@@ -97,26 +95,6 @@ const residentContent = (datum: Datum) => (
     <div>{String(datum.sex)}</div>
     <div>
       Ages {datum.binStart}–{Number(datum.binEnd) - 1}: {plural(datum.count, 'resident')}
-    </div>
-  </div>
-);
-
-const sessionContent = (datum: Datum) => (
-  <div>
-    <div>
-      {datum.binStart}–{datum.binEnd} minutes, {datum.yBinStart}–{Number(datum.yBinEnd) - 1} pages
-    </div>
-    <div>{plural(datum.count, 'session')}</div>
-  </div>
-);
-
-const homeContent = (datum: Datum) => (
-  <div>
-    <div>
-      {Number(datum.binStart).toLocaleString('en-US')}–{Number(datum.binEnd).toLocaleString('en-US')} sq ft
-    </div>
-    <div>
-      ${formatThousands(datum.yBinStart)}–${formatThousands(datum.yBinEnd)}: {plural(datum.count, 'sale')}
     </div>
   </div>
 );
@@ -222,34 +200,6 @@ const ResidentAgesStory: StoryFn<HistogramProps> = (args): ReactElement => {
   );
 };
 
-const SessionEngagementStory: StoryFn<HistogramProps> = (args): ReactElement => {
-  const chartProps = useChartProps({ data: sessionData, width: 680, height: 440 });
-  return (
-    <Chart {...chartProps}>
-      <Title text="Session length and pages viewed" />
-      <Axis position="bottom" baseline ticks title="Session length (minutes)" />
-      <Axis position="left" ticks title="Pages viewed" />
-      <Histogram {...args}>
-        <ChartInspect>{sessionContent}</ChartInspect>
-      </Histogram>
-    </Chart>
-  );
-};
-
-const HomePricesStory: StoryFn<HistogramProps> = (args): ReactElement => {
-  const chartProps = useChartProps({ data: homeSaleData, width: 680, height: 440 });
-  return (
-    <Chart {...chartProps}>
-      <Title text="Home sales by size and price" />
-      <Axis position="bottom" baseline ticks numberFormat=",.0f" title="Living area (sq ft)" />
-      <Axis position="left" ticks numberFormat="shortCurrency" title="Sale price" />
-      <Histogram {...args}>
-        <ChartInspect>{homeContent}</ChartInspect>
-      </Histogram>
-    </Chart>
-  );
-};
-
 const ApiLatency = bindWithProps(ApiLatencyStory);
 ApiLatency.args = { metric: 'responseTime', color: 'region', binSize: 50, extent: [0, 1000] };
 Object.assign(ApiLatency, { parameters: { controls: { include: [] } } });
@@ -259,18 +209,8 @@ CustomerAges.args = { metric: 'age', binEdges: customerAgeBands, yValue: 'percen
 Object.assign(CustomerAges, { parameters: { controls: { include: [] } } });
 
 const Salaries = bindWithProps(SalariesStory);
-Salaries.args = {
-  metric: 'salary',
-  color: 'department',
-  layout: 'dodged',
-  binSize: 10000,
-  binAnchor: 0,
-  densityCurve: true,
-};
-Object.assign(Salaries, {
-  parameters: { controls: { include: ['layout'] } },
-  argTypes: { layout: { control: 'inline-radio', options: ['dodged', 'overlaid', 'stacked'] } },
-});
+Salaries.args = { metric: 'salary', color: 'department', binSize: 10000, binAnchor: 0, densityCurve: true };
+Object.assign(Salaries, { parameters: { controls: { include: [] } } });
 
 const OrderUnits = bindWithProps(OrderUnitsStory);
 OrderUnits.args = { metric: 'orderValue', weight: 'quantity', binSize: 25, binAnchor: 0 };
@@ -293,61 +233,7 @@ ExamScores.args = { metric: 'score', binSize: 10, binAnchor: 0, densityCurve: tr
 Object.assign(ExamScores, { parameters: { controls: { include: [] } } });
 
 const ResidentAges = bindWithProps(ResidentAgesStory);
-ResidentAges.args = {
-  metric: 'age',
-  orientation: 'horizontal',
-  color: 'sex',
-  layout: 'dodged',
-  binSize: 10,
-  binAnchor: 0,
-};
+ResidentAges.args = { metric: 'age', orientation: 'horizontal', color: 'sex', binSize: 10, binAnchor: 0 };
 Object.assign(ResidentAges, { parameters: { controls: { include: [] } } });
 
-const SessionEngagement = bindWithProps(SessionEngagementStory);
-SessionEngagement.args = {
-  metric: 'sessionMinutes',
-  yMetric: 'pagesViewed',
-  binSize: 2,
-  yBinSize: 2,
-  binAnchor: 0,
-  cellColors: 'sequentialViridis9',
-  cellLegendTitle: 'Sessions',
-};
-Object.assign(SessionEngagement, {
-  parameters: { controls: { include: ['cellColors'] } },
-  argTypes: {
-    cellColors: {
-      control: 'select',
-      options: [
-        'sequentialCerulean9',
-        'sequentialMagma9',
-        'sequentialViridis9',
-        'sequentialForest9',
-        'sequentialRose9',
-      ],
-    },
-  },
-});
-
-const HomePrices = bindWithProps(HomePricesStory);
-HomePrices.args = {
-  metric: 'squareFeet',
-  yMetric: 'price',
-  binSize: 250,
-  yBinSize: 50000,
-  cellColors: 'sequentialMagma9',
-  cellLegendTitle: 'Homes sold',
-};
-Object.assign(HomePrices, { parameters: { controls: { include: [] } } });
-
-export {
-  ApiLatency,
-  Salaries,
-  OrderUnits,
-  DeliveryTime,
-  ExamScores,
-  CustomerAges,
-  ResidentAges,
-  SessionEngagement,
-  HomePrices,
-};
+export { ApiLatency, Salaries, OrderUnits, DeliveryTime, ExamScores, CustomerAges, ResidentAges };

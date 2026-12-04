@@ -10,11 +10,10 @@
  * governing permissions and limitations under the License.
  */
 import { produce } from 'immer';
-import { ColorValueRef, EncodeEntry, GroupMark, LineMark, Mark, NumericValueRef, ProductionRule, RectMark } from 'vega';
+import { ColorValueRef, EncodeEntry, LineMark, Mark, NumericValueRef, ProductionRule, RectMark } from 'vega';
 
 import {
   CHART_SIZE_STROKE_WIDTH,
-  COLOR_SCALE,
   DEFAULT_OPACITY_RULE,
   DRAW_IN_ANIM_T,
   DRAW_IN_ANIM_T_EASED,
@@ -25,8 +24,6 @@ import {
   HISTOGRAM_CURVE_Y,
   HISTOGRAM_Y0,
   HISTOGRAM_Y1,
-  HISTOGRAM_Y_BIN_END,
-  HISTOGRAM_Y_BIN_START,
   HOVERED_ITEM,
   S2_EASE_IN_OUT,
   SELECTED_ITEM,
@@ -44,15 +41,10 @@ import {
 } from '../marks/markUtils.js';
 import { HistogramSpecOptions } from '../types/index.js';
 import {
-  getHistogramBaseField,
   getHistogramBinsDataName,
   getHistogramDensityCurveDataName,
-  getHistogramDodgeFields,
-  getHistogramSeriesFields,
   getHistogramStackTopField,
   hasHistogramDensityCurve,
-  isHistogram2D,
-  isHistogramDodged,
   isHistogramStacked,
 } from './histogramDataUtils.js';
 
@@ -60,26 +52,23 @@ export const HISTOGRAM_X_SCALE = 'xLinear';
 export const HISTOGRAM_Y_SCALE = 'yLinear';
 /** Half of the gap between neighboring bars, in pixels. */
 export const HISTOGRAM_HALF_GAP = 1;
+/** Corner radius of bars at least `HISTOGRAM_FULL_RADIUS_WIDTH` pixels wide. */
 export const HISTOGRAM_CORNER_RADIUS = 4;
-export const HISTOGRAM_OVERLAID_FILL_OPACITY = 0.6;
+/** Bars this many pixels wide or narrower get square corners. */
+export const HISTOGRAM_SQUARE_CORNER_WIDTH = 4;
+/** Bars this many pixels wide or wider get the full corner radius. */
+export const HISTOGRAM_FULL_RADIUS_WIDTH = 16;
 export const HISTOGRAM_SELECTED_STROKE_WIDTH = 2;
 /** Share of the sweep draw-in spent staggering bar start times from left to right. */
 export const HISTOGRAM_SWEEP_STAGGER = 0.6;
-
-/**
- * Gets the name of the color scale for 2D histogram cells.
- * @param name - histogram name
- * @returns scale name
- */
-export const getHistogramCellColorScaleName = (name: string): string => `${name}_cellColor`;
 
 /**
  * Whether bins run up the y axis with bars growing to the right.
  * @param options - histogram spec options
  * @returns boolean
  */
-export const isHistogramHorizontal = (options: HistogramSpecOptions): boolean =>
-  options.orientation === 'horizontal' && !isHistogram2D(options);
+export const isHistogramHorizontal = (options: Pick<HistogramSpecOptions, 'orientation'>): boolean =>
+  options.orientation === 'horizontal';
 
 /**
  * Gets the scale bins are placed on: x for vertical bars, y for horizontal bars.
@@ -96,26 +85,6 @@ export const getHistogramBinScale = (options: HistogramSpecOptions): string =>
  */
 export const getHistogramValueScale = (options: HistogramSpecOptions): string =>
   isHistogramHorizontal(options) ? HISTOGRAM_X_SCALE : HISTOGRAM_Y_SCALE;
-
-/**
- * Gets an expression for the pixel size of a bin along a scale.
- * @param scale - scale name
- * @param start - bin start field
- * @param end - bin end field
- * @returns expression string
- */
-const getBinPixelSize = (scale: string, start: string, end: string): string =>
-  `abs(scale('${scale}', datum.${end}) - scale('${scale}', datum.${start}))`;
-
-/**
- * Gets an expression for how far a bar is inset from its bin edges, shrinking for narrow bins.
- * @param scale - scale name
- * @param start - bin start field
- * @param end - bin end field
- * @returns expression string
- */
-export const getBinInsetExpr = (scale: string, start: string, end: string): string =>
-  `min(${HISTOGRAM_HALF_GAP}, ${getBinPixelSize(scale, start, end)} / 4)`;
 
 /**
  * Gets an expression for a bin's 0-1 draw-in progress, staggered from left to right for `sweep`.
@@ -143,34 +112,7 @@ export const isHistogramDrawInGrowing = ({ drawInEffect, isDrawInAnimate }: Hist
   Boolean(isDrawInAnimate) && drawInEffect !== 'fade';
 
 /**
- * Gets an expression for how far a 2D cell is inset from its bin edges, shrinking toward its center during draw-in.
- * @param options - histogram spec options
- * @param scale - scale name
- * @param start - bin start field
- * @param end - bin end field
- * @returns expression string
- */
-export const getCellInsetExpr = (options: HistogramSpecOptions, scale: string, start: string, end: string): string => {
-  const inset = getBinInsetExpr(scale, start, end);
-  if (!isHistogramDrawInGrowing(options) || options.drawInEffect !== 'grow') return inset;
-  const halfSize = `${getBinPixelSize(scale, start, end)} / 2`;
-  return `${inset} + (1 - ${DRAW_IN_ANIM_T_EASED}) * max(0, ${halfSize} - ${inset})`;
-};
-
-/**
- * Gets the x encodings that span each bar from its bin's start to end, minus the gap.
- * @param inset - expression for the inset from each bin edge
- * @returns EncodeEntry
- */
-export const getHistogramXEncodings = (
-  inset = getBinInsetExpr(HISTOGRAM_X_SCALE, HISTOGRAM_BIN_START, HISTOGRAM_BIN_END)
-): EncodeEntry => ({
-  x: { signal: `scale('${HISTOGRAM_X_SCALE}', datum.${HISTOGRAM_BIN_START}) + (${inset})` },
-  x2: { signal: `scale('${HISTOGRAM_X_SCALE}', datum.${HISTOGRAM_BIN_END}) - (${inset})` },
-});
-
-/**
- * Gets pixel expressions for the near and far edges of a bar along its bin axis, splitting the bin for dodged series.
+ * Gets pixel expressions for the near and far edges of a bar along its bin axis.
  * @param options - histogram spec options
  * @returns [low edge, high edge]
  */
@@ -178,14 +120,7 @@ export const getHistogramBarSpan = (options: HistogramSpecOptions): [string, str
   const scale = getHistogramBinScale(options);
   const start = `scale('${scale}', datum.${HISTOGRAM_BIN_START})`;
   const end = `scale('${scale}', datum.${HISTOGRAM_BIN_END})`;
-  const low = `min(${start}, ${end})`;
-  const size = `abs(${end} - ${start})`;
-  if (!isHistogramDodged(options)) return [low, `${low} + ${size}`];
-  const [index, count] = getHistogramDodgeFields(options.name);
-  return [
-    `${low} + ${size} * datum.${index} / datum.${count}`,
-    `${low} + ${size} * (datum.${index} + 1) / datum.${count}`,
-  ];
+  return [`min(${start}, ${end})`, `max(${start}, ${end})`];
 };
 
 /**
@@ -225,7 +160,18 @@ export const getHistogramValueEncodings = (options: HistogramSpecOptions): Encod
 };
 
 /**
- * Gets the rounded corners at the end of each bin's outermost bar, smaller for narrow bars.
+ * Gets an expression for a bar's corner radius, ramping from square for narrow bars to the full radius for wide ones.
+ * @param width - expression for the bar's pixel width
+ * @returns expression string
+ */
+export const getHistogramCornerRadiusExpr = (width: string): string => {
+  const ramp = HISTOGRAM_FULL_RADIUS_WIDTH - HISTOGRAM_SQUARE_CORNER_WIDTH;
+  const progress = `(${width} - ${HISTOGRAM_SQUARE_CORNER_WIDTH}) / ${ramp}`;
+  return `${HISTOGRAM_CORNER_RADIUS} * clamp(${progress}, 0, 1)`;
+};
+
+/**
+ * Gets the rounded corners at the end of each bin's top bar, squarer for narrow bars.
  * @param options - histogram spec options
  * @returns EncodeEntry
  */
@@ -235,8 +181,9 @@ export const getHistogramCornerRadiusEncodings = (options: HistogramSpecOptions)
     ? `datum.${HISTOGRAM_Y1} > datum.${HISTOGRAM_Y0} && datum.${HISTOGRAM_Y1} === ${stackTop}`
     : `datum.${HISTOGRAM_Y1} > 0`;
   const [low, high] = getHistogramBarSpan(options);
+  const width = `(${high}) - (${low}) - 2 * ${HISTOGRAM_HALF_GAP}`;
   const radius: ProductionRule<NumericValueRef> = [
-    { test: isEnd, signal: `min(${HISTOGRAM_CORNER_RADIUS}, ((${high}) - (${low})) / 4)` },
+    { test: isEnd, signal: getHistogramCornerRadiusExpr(width) },
     { value: 0 },
   ];
   if (isHistogramHorizontal(options)) return { cornerRadiusTopRight: radius, cornerRadiusBottomRight: radius };
@@ -282,36 +229,19 @@ export const getHistogramSelectionEncodings = (options: HistogramSpecOptions): E
 };
 
 /**
- * Gets the fill opacity: semi-transparent for overlaid series, fading in during `fade` and 2D `sweep` draw-ins.
+ * Gets the fill opacity, fading in during the `fade` draw-in.
  * @param options - histogram spec options
  * @returns fill opacity value or signal
  */
 export const getHistogramFillOpacity = (options: HistogramSpecOptions): NumericValueRef => {
-  const { drawInEffect, isDrawInAnimate, layout } = options;
-  const isOverlaid = layout === 'overlaid' && getHistogramSeriesFields(options).length > 0;
-  const base = isOverlaid ? HISTOGRAM_OVERLAID_FILL_OPACITY : 1;
-  const fades = drawInEffect === 'fade' || (drawInEffect === 'sweep' && isHistogram2D(options));
-  if (isDrawInAnimate && fades) {
-    return { signal: `${base} * ${getHistogramDrawInProgress(options)}` };
+  if (options.isDrawInAnimate && options.drawInEffect === 'fade') {
+    return { signal: getHistogramDrawInProgress(options) };
   }
-  return { value: base };
+  return { value: 1 };
 };
 
 /**
- * Gets the encodings shared by 1D bars and 2D cells.
- * @param options - histogram spec options
- * @returns EncodeEntry
- */
-const getSharedUpdateEncodings = (options: HistogramSpecOptions): EncodeEntry => ({
-  cursor: getCursor(options.chartPopovers, options.hasOnClick),
-  fillOpacity: getHistogramFillOpacity(options),
-  opacity: getHistogramOpacity(options),
-  tooltip: getInspectEncoding(options.chartInspects, options.name),
-  ...getHistogramSelectionEncodings(options),
-});
-
-/**
- * Gets the bar mark of a 1D histogram.
+ * Gets the bar mark of the histogram.
  * @param options - histogram spec options
  * @returns RectMark
  */
@@ -329,77 +259,42 @@ export const getHistogramBarMark = (options: HistogramSpecOptions): RectMark => 
         ...getHistogramValueEncodings(options),
         ...getHistogramCornerRadiusEncodings(options),
         fill: getColorProductionRule(color, colorScheme) as ColorValueRef,
-        ...getSharedUpdateEncodings(options),
+        cursor: getCursor(options.chartPopovers, options.hasOnClick),
+        fillOpacity: getHistogramFillOpacity(options),
+        opacity: getHistogramOpacity(options),
+        tooltip: getInspectEncoding(options.chartInspects, options.name),
+        ...getHistogramSelectionEncodings(options),
       },
     },
   };
 };
 
 /**
- * Gets the cell mark of a 2D histogram, colored by count.
- * @param options - histogram spec options
- * @returns RectMark
- */
-export const getHistogramCellMark = (options: HistogramSpecOptions): RectMark => {
-  const { idKey, name } = options;
-  const xInset = getCellInsetExpr(options, HISTOGRAM_X_SCALE, HISTOGRAM_BIN_START, HISTOGRAM_BIN_END);
-  const yInset = getCellInsetExpr(options, HISTOGRAM_Y_SCALE, HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END);
-  return {
-    name,
-    description: name,
-    type: 'rect',
-    from: { data: getHistogramBinsDataName(name) },
-    key: idKey,
-    encode: {
-      update: {
-        ...getHistogramXEncodings(xInset),
-        y: { signal: `scale('${HISTOGRAM_Y_SCALE}', datum.${HISTOGRAM_Y_BIN_END}) + (${yInset})` },
-        y2: { signal: `scale('${HISTOGRAM_Y_SCALE}', datum.${HISTOGRAM_Y_BIN_START}) - (${yInset})` },
-        fill: { scale: getHistogramCellColorScaleName(name), field: getHistogramBaseField(options) },
-        ...getSharedUpdateEncodings(options),
-      },
-    },
-  };
-};
-
-/**
- * Gets the density curve line, one per series unless series are stacked.
+ * Gets the density curve line, drawn once for all series.
  * @param options - histogram spec options
  * @returns marks
  */
 export const getHistogramDensityCurveMarks = (options: HistogramSpecOptions): Mark[] => {
   if (!hasHistogramDensityCurve(options)) return [];
   const { colorScheme, isDrawInAnimate, name } = options;
-  const [series] = isHistogramStacked(options) ? [] : getHistogramSeriesFields(options);
-  const curveData = getHistogramDensityCurveDataName(name);
-  const facetName = `${curveData}Facet`;
-  const valueScale = getHistogramValueScale(options);
-  const binScale = getHistogramBinScale(options);
   const [binChannel, valueChannel] = isHistogramHorizontal(options) ? ['y', 'x'] : ['x', 'y'];
   const line: LineMark = {
     name: `${name}_densityCurve`,
     type: 'line',
     interactive: false,
-    from: { data: series ? facetName : curveData },
+    from: { data: getHistogramDensityCurveDataName(name) },
     encode: {
       enter: { interpolate: { value: 'monotone' }, strokeCap: { value: 'round' } },
       update: {
-        [binChannel]: { scale: binScale, field: HISTOGRAM_CURVE_X },
-        [valueChannel]: { scale: valueScale, field: HISTOGRAM_CURVE_Y },
-        stroke: series ? { scale: COLOR_SCALE, field: series } : { value: getS2ColorValue('gray-800', colorScheme) },
+        [binChannel]: { scale: getHistogramBinScale(options), field: HISTOGRAM_CURVE_X },
+        [valueChannel]: { scale: getHistogramValueScale(options), field: HISTOGRAM_CURVE_Y },
+        stroke: { value: getS2ColorValue('gray-800', colorScheme) },
         strokeWidth: [{ signal: CHART_SIZE_STROKE_WIDTH }],
         opacity: [isDrawInAnimate ? { signal: DRAW_IN_ANIM_T_EASED } : { value: 1 }],
       },
     },
   };
-  if (!series) return [line];
-  const group: GroupMark = {
-    name: `${name}_densityCurveGroup`,
-    type: 'group',
-    from: { facet: { name: facetName, data: curveData, groupby: [series] } },
-    marks: [line],
-  };
-  return [group];
+  return [line];
 };
 
 export const addHistogramMarks = produce<Mark[], [HistogramSpecOptions]>((marks, options) => {
@@ -408,9 +303,6 @@ export const addHistogramMarks = produce<Mark[], [HistogramSpecOptions]>((marks,
     type: 'group',
     // keeps bars inside the plot when an axis has a fixed range
     clip: true,
-    marks: [
-      isHistogram2D(options) ? getHistogramCellMark(options) : getHistogramBarMark(options),
-      ...getHistogramDensityCurveMarks(options),
-    ],
+    marks: [getHistogramBarMark(options), ...getHistogramDensityCurveMarks(options)],
   });
 });

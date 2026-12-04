@@ -18,8 +18,6 @@ export interface HistogramVariationDatum extends Record<string, unknown> {
   /** Default metric. Non-finite in the `nonFinite` dataset. */
   value: number;
   series: string;
-  /** Second numeric field for 2D histograms, correlated with `value`. */
-  y: number;
   /** Alternate metric field. */
   duration: number;
 }
@@ -44,7 +42,7 @@ const gaussian =
     mean + sd * normal(random);
 
 /**
- * Builds rows for each series from seeded draws, with a correlated `y` and an alternate `duration` field.
+ * Builds rows for each series from seeded draws, with an alternate `duration` field.
  * @param configs
  * @param seed
  * @returns HistogramVariationDatum[]
@@ -58,7 +56,6 @@ const toRows = (configs: SeriesConfig[], seed: number): HistogramVariationDatum[
         id: `${series}-${index}`,
         value,
         series,
-        y: round(value * 0.4 + 20 + normal(random) * 12),
         duration: round(30 + Math.abs(normal(random)) * 40),
       };
     })
@@ -122,7 +119,6 @@ const outliers = [
     id: `Outlier-${index}`,
     value,
     series: 'Mobile',
-    y: 900,
     duration: 40,
   })),
 ];
@@ -133,7 +129,6 @@ const nonFinite = [
     id: `Invalid-${index}`,
     value: value as number,
     series: 'Sessions',
-    y: 40,
     duration: 40,
   })),
 ];
@@ -163,43 +158,36 @@ export const histogramVariationDatasets = {
 export type HistogramVariationDatasetName = keyof typeof histogramVariationDatasets;
 
 /**
- * Gets the finite values of a numeric field, sorted ascending.
+ * Gets the finite values of the `value` field, sorted ascending.
  * @param data
- * @param key
  * @returns number[]
  */
-const getSortedValues = (data: HistogramVariationDatum[], key: 'value' | 'y'): number[] =>
+const getSortedValues = (data: HistogramVariationDatum[]): number[] =>
   data
-    .map((datum) => datum[key])
+    .map((datum) => datum.value)
     .filter((value) => typeof value === 'number' && Number.isFinite(value))
     .sort((a, b) => a - b);
 
 /**
- * Gets the value at quantile `q` (0 to 1) of a numeric field.
+ * Gets the value at quantile `q` (0 to 1) of the `value` field.
  * @param data
  * @param q
- * @param key
  * @returns number
  */
-export const getQuantile = (data: HistogramVariationDatum[], q: number, key: 'value' | 'y' = 'value'): number => {
-  const values = getSortedValues(data, key);
+export const getQuantile = (data: HistogramVariationDatum[], q: number): number => {
+  const values = getSortedValues(data);
   if (!values.length) return 0;
   return values[Math.min(values.length - 1, Math.floor(q * values.length))];
 };
 
 /**
- * Gets a round bin width that splits the field's range into roughly `bins` bins.
+ * Gets a round bin width that splits the `value` range into roughly `bins` bins.
  * @param data
  * @param bins
- * @param key
  * @returns number
  */
-export const getRoundBinSize = (
-  data: HistogramVariationDatum[],
-  bins: number,
-  key: 'value' | 'y' = 'value'
-): number => {
-  const range = getQuantile(data, 1, key) - getQuantile(data, 0, key);
+export const getRoundBinSize = (data: HistogramVariationDatum[], bins: number): number => {
+  const range = getQuantile(data, 1) - getQuantile(data, 0);
   if (range <= 0) return 1;
   const raw = range / bins;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
@@ -207,7 +195,7 @@ export const getRoundBinSize = (
 };
 
 /**
- * Gets ascending, uneven bin edges at the field's quantiles.
+ * Gets ascending, uneven bin edges at the `value` quantiles.
  * @param data
  * @returns number[]
  */

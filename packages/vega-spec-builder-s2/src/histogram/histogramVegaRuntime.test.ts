@@ -14,7 +14,6 @@ import { Data, Scene, SceneGroup, SceneItem, Spec, View, changeset, expressionFu
 import {
   ANIMATION_TIMER,
   CHART_SIZE_STROKE_WIDTH,
-  CONTROLLED_HIGHLIGHTED_SERIES,
   DRAW_IN_ANIM_T_EASED,
   DRAW_IN_DURATION,
 } from '@spectrum-charts/core-s2/constants';
@@ -138,16 +137,6 @@ describe('histogram in Vega', () => {
     expect(total(bins)).toBe(3);
   });
 
-  test('enforces both extents in a 2D histogram', async () => {
-    const bins = await getBins({ extent: [0, 95], yExtent: [0, 95], binSize: 10, yBinSize: 10, yMetric: 'y' }, [
-      { value: 94, y: 94 },
-      { value: 95, y: 95 },
-      { value: 96, y: 94 },
-      { value: 94, y: 96 },
-    ]);
-    expect(total(bins)).toBe(2);
-  });
-
   test('gives custom edges precedence over extent filtering', async () => {
     const bins = await getBins(
       { binEdges: [0, 50, 100], extent: [0, 1] },
@@ -226,36 +215,9 @@ describe('histogram in Vega', () => {
     expect(total(outliers.data('histogram0_bins') as BinRow[])).toBe(4);
   });
 
-  test('highlights only the matching density curve and restores both curves', async () => {
-    const view = getView(
-      { color: 'series', layout: 'overlaid', densityCurve: true, binEdges: [0, 1], yValue: 'density' },
-      [
-        { value: 0.2, series: 'A' },
-        { value: 0.3, series: 'A' },
-        { value: 0.7, series: 'B' },
-        { value: 0.8, series: 'B' },
-      ],
-      { legends: [{ highlight: true }] }
-    );
-    await view.runAsync();
-    const curves = () => {
-      const items = getMarkItems(view, 'histogram0_densityCurve');
-      expect(items.length).toBeGreaterThan(0);
-      return new Map(items.map((item) => [(item.datum as { rscSeriesId: string }).rscSeriesId, item]));
-    };
-    expect([...curves().keys()].sort()).toEqual(['A', 'B']);
-    for (const signal of [CONTROLLED_HIGHLIGHTED_SERIES, 'legend0_hoveredSeries']) {
-      await view.signal(signal, 'A').runAsync();
-      expect(curves().get('A')).toHaveProperty('opacity', 1);
-      expect(curves().get('B')).toHaveProperty('opacity', 0.2);
-      await view.signal(signal, null).runAsync();
-      expect([...curves().values()].map(({ opacity }) => opacity)).toEqual([1, 1]);
-    }
-  });
-
   test('preserves density-curve draw-in opacity and baseline stroke width after finalization', async () => {
     const view = getView(
-      { color: 'series', layout: 'overlaid', densityCurve: true, binSize: 1 },
+      { color: 'series', densityCurve: true, binSize: 1 },
       [
         { value: 0.2, series: 'A' },
         { value: 0.8, series: 'B' },
@@ -289,23 +251,19 @@ describe('histogram in Vega', () => {
     expect(total(await getBins({ metric, binSize: 5, binAnchor: 1 }, [row]))).toBe(1);
   });
 
-  test.each(['user group', 'client-type'])('supports escaped weight, y-metric and series fields (%s)', async (color) => {
-    const rows = [{ 'response time': 2, 'payload-size': 3, [color]: 'A', 'request weight': 4 }];
-    const bins = await getBins({ metric: 'response time', weight: 'request weight', yMetric: 'payload-size' }, rows);
+  test.each(['user group', 'client-type'])('supports escaped weight and series fields (%s)', async (color) => {
+    const rows = [{ 'response time': 2, [color]: 'A', 'request weight': 4 }];
+    const bins = await getBins({ metric: 'response time', weight: 'request weight' }, rows);
     expect(bins[0]).toMatchObject({ count: 1, sum: 4 });
-    const view = getView(
-      { metric: 'response time', color, layout: 'dodged', densityCurve: true },
-      rows,
-      { legends: [{ highlight: true, isToggleable: true }] }
-    );
+    const view = getView({ metric: 'response time', color, densityCurve: true }, rows, {
+      legends: [{ highlight: true, isToggleable: true }],
+    });
     await view.runAsync();
     expect(view.data('histogram0_bins')[0]).toHaveProperty('rscSeriesId', 'A');
-    expect(view.data('histogram0_curveData')[0]).toHaveProperty('rscSeriesId', 'A');
     await view.signal('hiddenSeries', ['A']).runAsync();
     expect(view.data('histogram0_bins')).toHaveLength(0);
     await view.signal('hiddenSeries', []).runAsync();
     expect(view.data('histogram0_bins')[0]).toHaveProperty('rscSeriesId', 'A');
-    expect(view.data('histogram0_curveData')[0]).toHaveProperty('rscSeriesId', 'A');
   });
 
   test('ignores negative weights while retaining zero weights', async () => {
@@ -320,62 +278,28 @@ describe('histogram in Vega', () => {
     ]);
   });
 
-  test.each([{}, { yMetric: 'y' }, { densityCurve: true }])(
-    'keeps empty domains finite across data updates with %j',
-    async (options) => {
-      const view = getView(options, [{ value: null, y: null }]);
-      await view.runAsync();
-      expect(view.scale('xLinear').domain()).toEqual([0, 1]);
-      expect(view.scale('yLinear').domain()).toEqual([0, 1]);
-      await view
-        .change(
-          'table',
-          changeset()
-            .remove(() => true)
-            .insert([{ value: 5, y: 5 }])
-        )
-        .runAsync();
-      expect(view.scale('xLinear').domain()[1]).toBeGreaterThan(1);
-      await view
-        .change(
-          'table',
-          changeset().remove(() => true)
-        )
-        .runAsync();
-      expect(view.scale('xLinear').domain()).toEqual([0, 1]);
-      expect(view.scale('yLinear').domain()).toEqual([0, 1]);
-    }
-  );
-
-  test('updates compact dodge slots when series are hidden and restored', async () => {
-    const view = getView({ color: 'series', layout: 'dodged', binEdges: [0, 1, 2] }, [
-      { value: 0.2, series: 'A' },
-      { value: 1.2, series: 'B' },
-      { value: 0.4, series: 'C' },
-    ]);
-    const slots = () =>
-      (view.data('histogram0_series') as { series: string; histogram0_dodgeIndex: number }[]).map((row) => [
-        row.series,
-        row.histogram0_dodgeIndex,
-      ]);
+  test.each([{}, { densityCurve: true }])('keeps empty domains finite across data updates with %j', async (options) => {
+    const view = getView(options, [{ value: null, y: null }]);
     await view.runAsync();
-    expect(slots()).toEqual([
-      ['A', 0],
-      ['B', 1],
-      ['C', 2],
-    ]);
-    await view.signal('hiddenSeries', ['B']).runAsync();
-    expect(slots()).toEqual([
-      ['A', 0],
-      ['C', 1],
-    ]);
-    expect(view.data('histogram0_bins').every((row: Row) => row.histogram0_dodgeCount === 2)).toBe(true);
-    await view.signal('hiddenSeries', []).runAsync();
-    expect(slots()).toEqual([
-      ['A', 0],
-      ['B', 1],
-      ['C', 2],
-    ]);
+    expect(view.scale('xLinear').domain()).toEqual([0, 1]);
+    expect(view.scale('yLinear').domain()).toEqual([0, 1]);
+    await view
+      .change(
+        'table',
+        changeset()
+          .remove(() => true)
+          .insert([{ value: 5, y: 5 }])
+      )
+      .runAsync();
+    expect(view.scale('xLinear').domain()[1]).toBeGreaterThan(1);
+    await view
+      .change(
+        'table',
+        changeset().remove(() => true)
+      )
+      .runAsync();
+    expect(view.scale('xLinear').domain()).toEqual([0, 1]);
+    expect(view.scale('yLinear').domain()).toEqual([0, 1]);
   });
 
   test('keeps explicit axis ranges when there are no valid observations', async () => {

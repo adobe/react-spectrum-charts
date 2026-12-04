@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { produce } from 'immer';
-import { Data, Legend, LinearScale, Scale, Signal } from 'vega';
+import { Data, Scale, Signal } from 'vega';
 
 import {
   AnimationType,
@@ -23,10 +23,7 @@ import {
   HISTOGRAM_BIN_START,
   HISTOGRAM_CURVE_Y,
   HISTOGRAM_Y1,
-  HISTOGRAM_Y_BIN_END,
-  HISTOGRAM_Y_BIN_START,
 } from '@spectrum-charts/core-s2/constants';
-import { getColorSchemeColors } from '@spectrum-charts/core-s2/tokens';
 import { toCamelCase } from '@spectrum-charts/core-s2/utils';
 
 import { addDrawInClockSignals, addDrawInDoneSignal } from '../marks/drawInAnimationUtils.js';
@@ -34,26 +31,14 @@ import { getInteractiveMarkName, isDrawInAnimationEnabled, isInteractive } from 
 import { addDomainFields, addFieldToFacetScaleDomain, getScaleIndexByType } from '../scale/scaleSpecBuilder.js';
 import { addHoveredItemSignal } from '../signal/signalSpecBuilder.js';
 import { addUserMetaInteractiveMark } from '../specUtils.js';
-import {
-  ColorScheme,
-  HighlightedItem,
-  HistogramCellColors,
-  HistogramOptions,
-  HistogramSpecOptions,
-  ScSpec,
-} from '../types/index.js';
+import { ColorScheme, HighlightedItem, HistogramOptions, HistogramSpecOptions, ScSpec } from '../types/index.js';
 import {
   addHistogramData,
-  getHistogramBaseField,
   getHistogramBinsDataName,
   getHistogramDensityCurveDataName,
   hasHistogramDensityCurve,
-  isHistogram2D,
 } from './histogramDataUtils.js';
-import { addHistogramMarks, getHistogramCellColorScaleName, isHistogramHorizontal } from './histogramMarkUtils.js';
-
-/** Sequential scheme for 2D histogram cells, light for few rows and dark for many. */
-export const HISTOGRAM_CELL_COLOR_SCHEME: HistogramCellColors = 'sequentialCerulean9';
+import { addHistogramMarks, isHistogramHorizontal } from './histogramMarkUtils.js';
 
 /**
  * Adds all the necessary parts of a histogram to the spec
@@ -78,8 +63,6 @@ export const addHistogram = produce<
     {
       animations,
       animationTypes,
-      cellColors = HISTOGRAM_CELL_COLOR_SCHEME,
-      cellLegend = true,
       chartInspects = [],
       chartPopovers = [],
       color = { value: 'categorical-100' },
@@ -88,7 +71,6 @@ export const addHistogram = produce<
       densityCurve = false,
       drawInEffect = 'grow',
       index = 0,
-      layout = 'stacked',
       metric = DEFAULT_METRIC,
       name,
       orientation = 'vertical',
@@ -98,8 +80,6 @@ export const addHistogram = produce<
   ) => {
     const histogramName = toCamelCase(name || `histogram${index}`);
     const histogramOptions: HistogramSpecOptions = {
-      cellColors,
-      cellLegend,
       chartInspects,
       chartPopovers,
       color,
@@ -113,7 +93,6 @@ export const addHistogram = produce<
         histogramName
       ),
       isDrawInAnimate: isDrawInAnimationEnabled(animations, animationTypes),
-      layout,
       metric,
       name: histogramName,
       orientation,
@@ -129,7 +108,6 @@ export const addHistogram = produce<
     spec.signals = addSignals(spec.signals ?? [], histogramOptions);
     spec.scales = setScales(spec.scales ?? [], histogramOptions);
     spec.marks = addHistogramMarks(spec.marks ?? [], histogramOptions);
-    spec.legends = [...(spec.legends ?? []), ...getHistogramCellLegends(histogramOptions)];
   }
 );
 
@@ -158,7 +136,7 @@ export const addSignals = produce<Signal[], [HistogramSpecOptions]>((signals, op
  * @param options HistogramSpecOptions
  */
 export const setScales = produce<Scale[], [HistogramSpecOptions]>((scales, options) => {
-  const { cellColors, color, colorScheme, name } = options;
+  const { color, name } = options;
   const binsData = getHistogramBinsDataName(name);
   const horizontal = isHistogramHorizontal(options);
 
@@ -167,57 +145,10 @@ export const setScales = produce<Scale[], [HistogramSpecOptions]>((scales, optio
   scales[binIndex] = { ...binScale, nice: false, zero: false } as Scale;
 
   const valueIndex = getScaleIndexByType(scales, 'linear', horizontal ? 'x' : 'y', undefined, binsData);
-  if (isHistogram2D(options)) {
-    const yScale = addDomainFields(scales[valueIndex], [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END], binsData);
-    scales[valueIndex] = { ...yScale, nice: false, zero: false } as Scale;
-    scales.push(getHistogramCellColorScale(options, binsData, cellColors, colorScheme));
-    return;
-  }
   let valueScale = addDomainFields(scales[valueIndex], [HISTOGRAM_Y1], binsData);
   if (hasHistogramDensityCurve(options)) {
     valueScale = addDomainFields(valueScale, [HISTOGRAM_CURVE_Y], getHistogramDensityCurveDataName(name));
   }
   scales[valueIndex] = { ...valueScale, nice: true, zero: true } as Scale;
   addFieldToFacetScaleDomain(scales, COLOR_SCALE, color);
-});
-
-/**
- * Gets the color legend for 2D histogram cells.
- * @param options - histogram spec options
- * @returns legends
- */
-export const getHistogramCellLegends = (options: HistogramSpecOptions): Legend[] => {
-  if (!isHistogram2D(options) || !options.cellLegend) return [];
-  return [
-    {
-      fill: getHistogramCellColorScaleName(options.name),
-      type: 'gradient',
-      direction: 'vertical',
-      orient: 'right',
-      title: options.cellLegendTitle,
-      gradientLength: { signal: 'clamp(height * 0.6, 60, 240)' },
-      gradientThickness: 12,
-      format: '~s',
-    },
-  ];
-};
-
-/**
- * Gets the sequential color scale that colors 2D histogram cells by count.
- * @param name - histogram name
- * @param binsData - name of the bins data source
- * @param colorScheme - light or dark
- * @returns LinearScale
- */
-export const getHistogramCellColorScale = (
-  options: HistogramSpecOptions,
-  binsData: string,
-  cellColors: HistogramCellColors,
-  colorScheme: ColorScheme
-): LinearScale => ({
-  name: getHistogramCellColorScaleName(options.name),
-  type: 'linear',
-  range: getColorSchemeColors(cellColors, colorScheme),
-  domain: { data: binsData, field: getHistogramBaseField(options) },
-  zero: true,
 });

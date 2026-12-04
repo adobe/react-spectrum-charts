@@ -16,7 +16,6 @@ import {
   DRAW_IN_ANIM_T,
   DRAW_IN_ANIM_T_EASED,
   FADE_FACTOR,
-  HISTOGRAM_COUNT,
   HISTOGRAM_CURVE_X,
   HISTOGRAM_CURVE_Y,
   HISTOGRAM_Y0,
@@ -28,16 +27,13 @@ import { spectrumColors } from '@spectrum-charts/core-s2/tokens';
 
 import { getControlledHighlightedItemOpacityRule } from '../chartInspect/chartInspectUtils.js';
 import {
-  HISTOGRAM_OVERLAID_FILL_OPACITY,
   HISTOGRAM_SWEEP_STAGGER,
   addHistogramMarks,
-  getBinInsetExpr,
-  getCellInsetExpr,
   getHistogramBarMark,
   getHistogramBarSpan,
   getHistogramBinEncodings,
-  getHistogramCellMark,
   getHistogramCornerRadiusEncodings,
+  getHistogramCornerRadiusExpr,
   getHistogramDensityCurveMarks,
   getHistogramDrawInProgress,
   getHistogramFillOpacity,
@@ -45,14 +41,12 @@ import {
   getHistogramSelectionEncodings,
   getHistogramValueEncodings,
   getHistogramValueScale,
-  getHistogramXEncodings,
   isHistogramDrawInGrowing,
   isHistogramHorizontal,
 } from './histogramMarkUtils.js';
 import {
   colorSplitHistogramOptions,
   defaultHistogramOptions,
-  histogram2DOptions,
   interactiveHistogramOptions,
 } from './histogramTestUtils.js';
 
@@ -65,11 +59,6 @@ describe('addHistogramMarks()', () => {
     const group = marks[0] as GroupMark;
     expect(group.marks).toHaveLength(1);
     expect(group.marks?.[0]).toStrictEqual(getHistogramBarMark(defaultHistogramOptions));
-  });
-
-  test('adds the cell mark for 2D histograms', () => {
-    const group = addHistogramMarks([], histogram2DOptions)[0] as GroupMark;
-    expect(group.marks?.[0]).toStrictEqual(getHistogramCellMark(histogram2DOptions));
   });
 });
 
@@ -99,22 +88,6 @@ describe('getHistogramBarMark()', () => {
   });
 });
 
-describe('getHistogramXEncodings()', () => {
-  test('spans the bin, inset by half the gap', () => {
-    const inset = getBinInsetExpr('xLinear', 'binStart', 'binEnd');
-    expect(getHistogramXEncodings()).toStrictEqual({
-      x: { signal: `scale('xLinear', datum.binStart) + (${inset})` },
-      x2: { signal: `scale('xLinear', datum.binEnd) - (${inset})` },
-    });
-  });
-
-  test('shrinks the inset for narrow bins', () => {
-    expect(getBinInsetExpr('xLinear', 'binStart', 'binEnd')).toBe(
-      "min(1, abs(scale('xLinear', datum.binEnd) - scale('xLinear', datum.binStart)) / 4)"
-    );
-  });
-});
-
 describe('getHistogramValueEncodings()', () => {
   test('spans from the bar bottom to its top', () => {
     expect(getHistogramValueEncodings(defaultHistogramOptions)).toStrictEqual({
@@ -137,16 +110,29 @@ describe('getHistogramValueEncodings()', () => {
   });
 });
 
+describe('getHistogramCornerRadiusExpr()', () => {
+  const evaluate = (width: number) =>
+    new Function('clamp', `return ${getHistogramCornerRadiusExpr(String(width))}`)(
+      (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+    );
+
+  test.each([
+    [2, 0],
+    [4, 0],
+    [10, 2],
+    [16, 4],
+    [40, 4],
+  ])('a %ipx wide bar gets a %ipx radius', (width, radius) => {
+    expect(evaluate(width)).toBe(radius);
+  });
+});
+
 describe('getHistogramCornerRadiusEncodings()', () => {
-  test('rounds the top of non-empty bars', () => {
+  test('rounds the top of non-empty bars, scaled by the visible bar width', () => {
+    const [low, high] = getHistogramBarSpan(defaultHistogramOptions);
     const { cornerRadiusTopLeft } = getHistogramCornerRadiusEncodings(defaultHistogramOptions);
     expect(cornerRadiusTopLeft).toStrictEqual([
-      {
-        test: `datum.${HISTOGRAM_Y1} > 0`,
-        signal: `min(4, ((${getHistogramBarSpan(defaultHistogramOptions)[1]}) - (${
-          getHistogramBarSpan(defaultHistogramOptions)[0]
-        })) / 4)`,
-      },
+      { test: `datum.${HISTOGRAM_Y1} > 0`, signal: getHistogramCornerRadiusExpr(`(${high}) - (${low}) - 2 * 1`) },
       { value: 0 },
     ]);
   });
@@ -207,24 +193,15 @@ describe('getHistogramFillOpacity()', () => {
     expect(getHistogramFillOpacity(colorSplitHistogramOptions)).toStrictEqual({ value: 1 });
   });
 
-  test('is semi-transparent for overlaid series', () => {
-    expect(getHistogramFillOpacity({ ...colorSplitHistogramOptions, layout: 'overlaid' })).toStrictEqual({
-      value: HISTOGRAM_OVERLAID_FILL_OPACITY,
-    });
-  });
-
   test('fades bars in for the fade draw-in', () => {
     const options = { ...defaultHistogramOptions, isDrawInAnimate: true, drawInEffect: 'fade' as const };
-    expect(getHistogramFillOpacity(options)).toStrictEqual({ signal: `1 * ${DRAW_IN_ANIM_T_EASED}` });
+    expect(getHistogramFillOpacity(options)).toStrictEqual({ signal: DRAW_IN_ANIM_T_EASED });
   });
 
-  test('stays opaque while bars grow', () => {
+  test('stays opaque while bars grow or sweep', () => {
     expect(getHistogramFillOpacity({ ...defaultHistogramOptions, isDrawInAnimate: true })).toStrictEqual({ value: 1 });
-  });
-
-  test('fades 2D cells in from left to right for the sweep draw-in', () => {
-    const options = { ...histogram2DOptions, isDrawInAnimate: true, drawInEffect: 'sweep' as const };
-    expect(getHistogramFillOpacity(options)).toStrictEqual({ signal: `1 * ${getHistogramDrawInProgress(options)}` });
+    const sweep = { ...defaultHistogramOptions, isDrawInAnimate: true, drawInEffect: 'sweep' as const };
+    expect(getHistogramFillOpacity(sweep)).toStrictEqual({ value: 1 });
   });
 });
 
@@ -253,36 +230,6 @@ describe('isHistogramDrawInGrowing()', () => {
   });
 });
 
-describe('getCellInsetExpr()', () => {
-  const baseInset = getBinInsetExpr('xLinear', 'binStart', 'binEnd');
-
-  test('uses the gap inset without a growing draw-in', () => {
-    expect(getCellInsetExpr(histogram2DOptions, 'xLinear', 'binStart', 'binEnd')).toBe(baseInset);
-    const sweep = { ...histogram2DOptions, isDrawInAnimate: true, drawInEffect: 'sweep' as const };
-    expect(getCellInsetExpr(sweep, 'xLinear', 'binStart', 'binEnd')).toBe(baseInset);
-  });
-
-  test('shrinks cells toward their centers while they grow in', () => {
-    const inset = getCellInsetExpr({ ...histogram2DOptions, isDrawInAnimate: true }, 'xLinear', 'binStart', 'binEnd');
-    expect(inset).toContain(`(1 - ${DRAW_IN_ANIM_T_EASED})`);
-    expect(inset.startsWith(baseInset)).toBe(true);
-  });
-});
-
-describe('getHistogramCellMark()', () => {
-  test('colors cells by count', () => {
-    const mark = getHistogramCellMark(histogram2DOptions);
-    expect(mark.encode?.update).toHaveProperty('fill', { scale: 'histogram0_cellColor', field: HISTOGRAM_COUNT });
-  });
-
-  test('spans each cell between its y bin edges', () => {
-    const mark = getHistogramCellMark(histogram2DOptions);
-    const inset = getBinInsetExpr('yLinear', 'yBinStart', 'yBinEnd');
-    expect(mark.encode?.update).toHaveProperty('y', { signal: `scale('yLinear', datum.yBinEnd) + (${inset})` });
-    expect(mark.encode?.update).toHaveProperty('y2', { signal: `scale('yLinear', datum.yBinStart) - (${inset})` });
-  });
-});
-
 describe('orientation', () => {
   const horizontal = { ...defaultHistogramOptions, orientation: 'horizontal' as const };
 
@@ -303,26 +250,17 @@ describe('orientation', () => {
     ]);
   });
 
-  test('ignores orientation for 2D histograms', () => {
-    expect(isHistogramHorizontal({ ...histogram2DOptions, orientation: 'horizontal' })).toBe(false);
-  });
-
   test('sweeps from the bottom when horizontal', () => {
     expect(getHistogramDrawInProgress({ ...horizontal, drawInEffect: 'sweep' })).toContain('height - scale');
   });
 });
 
 describe('getHistogramBarSpan()', () => {
-  test('spans the whole bin without dodging', () => {
-    const [low, high] = getHistogramBarSpan(defaultHistogramOptions);
-    expect(low).toBe("min(scale('xLinear', datum.binStart), scale('xLinear', datum.binEnd))");
-    expect(high).toContain(`${low} + abs(`);
-  });
-
-  test('splits the bin between dodged series', () => {
-    const [low, high] = getHistogramBarSpan({ ...colorSplitHistogramOptions, layout: 'dodged' });
-    expect(low).toContain('datum.histogram0_dodgeIndex / datum.histogram0_dodgeCount');
-    expect(high).toContain('(datum.histogram0_dodgeIndex + 1) / datum.histogram0_dodgeCount');
+  test('spans the whole bin', () => {
+    expect(getHistogramBarSpan(defaultHistogramOptions)).toStrictEqual([
+      "min(scale('xLinear', datum.binStart), scale('xLinear', datum.binEnd))",
+      "max(scale('xLinear', datum.binStart), scale('xLinear', datum.binEnd))",
+    ]);
   });
 });
 
@@ -339,17 +277,10 @@ describe('getHistogramDensityCurveMarks()', () => {
     expect(marks[0].encode?.update).toHaveProperty('y', { scale: 'yLinear', field: HISTOGRAM_CURVE_Y });
   });
 
-  test('draws one line per overlaid series in its series color', () => {
-    const marks = getHistogramDensityCurveMarks({
-      ...colorSplitHistogramOptions,
-      layout: 'overlaid',
-      densityCurve: true,
-    }) as GroupMark[];
-    expect(marks[0]).toMatchObject({
-      type: 'group',
-      from: { facet: { name: 'histogram0_curveDataFacet', data: 'histogram0_curveData', groupby: ['series'] } },
-    });
-    expect(marks[0].marks?.[0].encode?.update).toHaveProperty('stroke', { scale: 'color', field: 'series' });
+  test('draws one line over stacked series', () => {
+    const marks = getHistogramDensityCurveMarks({ ...colorSplitHistogramOptions, densityCurve: true });
+    expect(marks).toHaveLength(1);
+    expect(marks[0].from).toStrictEqual({ data: 'histogram0_curveData' });
   });
 
   test('swaps channels when horizontal', () => {
@@ -365,12 +296,5 @@ describe('getHistogramDensityCurveMarks()', () => {
   test('is added to the histogram group', () => {
     const group = addHistogramMarks([], { ...defaultHistogramOptions, densityCurve: true })[0] as GroupMark;
     expect(group.marks?.map(({ name }) => name)).toStrictEqual(['histogram0', 'histogram0_densityCurve']);
-  });
-});
-
-describe('weighted 2D cells', () => {
-  test('color by the summed weight', () => {
-    const mark = getHistogramCellMark({ ...histogram2DOptions, weight: 'revenue' });
-    expect(mark.encode?.update).toHaveProperty('fill', { scale: 'histogram0_cellColor', field: 'sum' });
   });
 });

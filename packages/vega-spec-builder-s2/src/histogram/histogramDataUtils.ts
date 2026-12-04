@@ -27,8 +27,6 @@ import {
   HISTOGRAM_VALUE,
   HISTOGRAM_Y0,
   HISTOGRAM_Y1,
-  HISTOGRAM_Y_BIN_END,
-  HISTOGRAM_Y_BIN_START,
 } from '@spectrum-charts/core-s2/constants';
 
 import { getDatumFieldExpr, getSeriesIdTransform } from '../data/dataUtils.js';
@@ -65,37 +63,20 @@ export const getHistogramValuesDataName = (name: string): string => `${name}_val
 export const getHistogramBinsDataName = (name: string): string => `${name}_bins`;
 
 /**
- * Whether the histogram bins two metrics into a grid of cells.
- * @param options - histogram spec options
- * @returns boolean
- */
-export const isHistogram2D = ({ yMetric }: Pick<HistogramSpecOptions, 'yMetric'>): boolean => Boolean(yMetric);
-
-/**
  * Gets the data keys that split the histogram into series.
  * @param options - histogram spec options
  * @returns series fields
  */
-export const getHistogramSeriesFields = ({
-  color,
-  yMetric,
-}: Pick<HistogramSpecOptions, 'color' | 'yMetric'>): string[] => (typeof color === 'string' && !yMetric ? [color] : []);
+export const getHistogramSeriesFields = ({ color }: Pick<HistogramSpecOptions, 'color'>): string[] =>
+  typeof color === 'string' ? [color] : [];
 
 /**
- * Whether series split by `color` stack on top of each other.
+ * Whether the histogram is split by `color` into stacked series.
  * @param options - histogram spec options
  * @returns boolean
  */
-export const isHistogramStacked = (options: HistogramSpecOptions): boolean =>
-  options.layout === 'stacked' && getHistogramSeriesFields(options).length > 0;
-
-/**
- * Whether series split by `color` sit side by side within each bin.
- * @param options - histogram spec options
- * @returns boolean
- */
-export const isHistogramDodged = (options: HistogramSpecOptions): boolean =>
-  options.layout === 'dodged' && getHistogramSeriesFields(options).length > 0;
+export const isHistogramStacked = (options: Pick<HistogramSpecOptions, 'color'>): boolean =>
+  getHistogramSeriesFields(options).length > 0;
 
 /**
  * Gets the field each bin's bar height is built from: the row count, or the sum of `weight`.
@@ -156,27 +137,6 @@ export const getHistogramXBinning = ({
   extentSignal: `${name}_extent`,
   field: metric,
   paramsSignal: `${name}_binParams`,
-});
-
-/**
- * Gets the y axis binning settings for a 2D histogram.
- * @param options - histogram spec options
- * @returns HistogramAxisBinning
- */
-export const getHistogramYBinning = ({
-  name,
-  yBinCount,
-  yBinSize,
-  yExtent,
-  yMetric,
-}: HistogramSpecOptions): HistogramAxisBinning => ({
-  as: [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END],
-  binCount: yBinCount,
-  binSize: yBinSize,
-  extent: yExtent,
-  extentSignal: `${name}_yExtent`,
-  field: yMetric ?? '',
-  paramsSignal: `${name}_yBinParams`,
 });
 
 /**
@@ -260,18 +220,10 @@ export const getCustomBinTransforms = ({ as, field }: HistogramAxisBinning, edge
  * @param valuesData - name of the data source with the rows to bin
  * @returns transforms
  */
-export const getBinTransforms = (
-  binning: HistogramAxisBinning,
-  valuesData: string,
-  withAnchoredEdges = true
-): Transforms[] => {
+export const getBinTransforms = (binning: HistogramAxisBinning, valuesData: string): Transforms[] => {
   if (binning.binEdges) return getCustomBinTransforms(binning, binning.binEdges);
   if (!isAnchored(binning)) return getUniformBinTransforms(binning, valuesData);
-  return [
-    ...getUniformBinTransforms(binning, valuesData),
-    ...getAnchoredBinIndexTransforms(binning),
-    ...(withAnchoredEdges ? getAnchoredBinEdgeTransforms(binning) : []),
-  ];
+  return [...getUniformBinTransforms(binning, valuesData), ...getAnchoredBinIndexTransforms(binning)];
 };
 
 /**
@@ -378,7 +330,7 @@ export const getBinEndExpr = ({ as, binEdges, paramsSignal: p }: HistogramAxisBi
  * @returns SourceData
  */
 export const getHistogramValuesData = (options: HistogramSpecOptions): SourceData => {
-  const fields = [options.metric, options.yMetric, options.weight].filter(Boolean) as string[];
+  const fields = [options.metric, options.weight].filter(Boolean) as string[];
   const tests = fields.map(getDatumFieldExpr).map((field) => `isNumber(${field}) && isFinite(${field})`);
   if (options.weight) tests.push(`${getDatumFieldExpr(options.weight)} >= 0`);
   const binning = getHistogramXBinning(options);
@@ -386,10 +338,6 @@ export const getHistogramValuesData = (options: HistogramSpecOptions): SourceDat
   if (bounds) {
     const field = getDatumFieldExpr(options.metric);
     tests.push(`${field} >= ${bounds[0]} && ${field} <= ${bounds[1]}`);
-  }
-  if (options.yMetric && options.yExtent) {
-    const field = getDatumFieldExpr(options.yMetric);
-    tests.push(`${field} >= ${options.yExtent[0]} && ${field} <= ${options.yExtent[1]}`);
   }
   return {
     name: getHistogramValuesDataName(options.name),
@@ -419,11 +367,10 @@ export const getHistogramValueField = (options: HistogramSpecOptions): string =>
 export const getHistogramValueTransforms = (options: HistogramSpecOptions): Transforms[] => {
   const seriesFields = getHistogramSeriesFields(options);
   const totalField = `${options.name}_total`;
-  // stacked segments share the whole histogram's total so the stack reads as the overall distribution
-  const totalGroupby = isHistogramStacked(options) ? [] : seriesFields;
   const base = getHistogramBaseField(options);
   const transforms: Transforms[] = [
-    { type: 'joinaggregate', groupby: totalGroupby, ops: ['sum'], fields: [base], as: [totalField] },
+    // stacked segments share the whole histogram's total so the stack reads as the overall distribution
+    { type: 'joinaggregate', ops: ['sum'], fields: [base], as: [totalField] },
     {
       type: 'formula',
       as: HISTOGRAM_PERCENT,
@@ -502,21 +449,17 @@ export const getHistogramStackTopField = (name: string): string => `${name}_stac
  */
 export const getHistogramIdTransforms = (options: HistogramSpecOptions): Transforms[] => {
   const { idKey, name } = options;
-  const keyFields = [
-    HISTOGRAM_BIN_START,
-    ...(isHistogram2D(options) ? [HISTOGRAM_Y_BIN_START] : []),
-    ...getHistogramSeriesFields(options),
-  ];
+  const keyFields = [HISTOGRAM_BIN_START, ...getHistogramSeriesFields(options)];
   const expr = [`'${name}'`, ...keyFields.map(getDatumFieldExpr)].join(` + '|' + `);
   return [{ type: 'formula', as: idKey, expr }, ...getSeriesIdTransform(getHistogramSeriesFields(options))];
 };
 
 /**
- * Gets the data source with one row per bin and series of a 1D histogram.
+ * Gets the data source with one row per bin and series.
  * @param options - histogram spec options
  * @returns SourceData
  */
-export const getHistogram1DBinsData = (options: HistogramSpecOptions): SourceData => {
+export const getHistogramBinsData = (options: HistogramSpecOptions): SourceData => {
   const valuesData = getHistogramValuesDataName(options.name);
   const binning = getHistogramXBinning(options);
   const seriesFields = getHistogramSeriesFields(options);
@@ -524,7 +467,7 @@ export const getHistogram1DBinsData = (options: HistogramSpecOptions): SourceDat
     name: getHistogramBinsDataName(options.name),
     source: valuesData,
     transform: [
-      ...getBinTransforms(binning, valuesData, false),
+      ...getBinTransforms(binning, valuesData),
       getHistogramAggregateTransform(options, [getBinKeyField(binning), ...seriesFields]),
       // bins without rows are drawn at zero height so gaps in the distribution stay visible
       {
@@ -542,41 +485,8 @@ export const getHistogram1DBinsData = (options: HistogramSpecOptions): SourceDat
       ...getHistogramImputedSumTransforms(options),
       ...getHistogramValueTransforms(options),
       ...getHistogramStackTransforms(options),
-      ...getHistogramDodgeTransforms(options),
       ...getHistogramIdTransforms(options),
       { type: 'collect', sort: { field: [HISTOGRAM_BIN_START, ...seriesFields] } },
-    ],
-  };
-};
-
-/**
- * Gets the data source with one row per non-empty cell of a 2D histogram.
- * @param options - histogram spec options
- * @returns SourceData
- */
-export const getHistogram2DBinsData = (options: HistogramSpecOptions): SourceData => {
-  const valuesData = getHistogramValuesDataName(options.name);
-  const totalField = `${options.name}_total`;
-  const base = getHistogramBaseField(options);
-  return {
-    name: getHistogramBinsDataName(options.name),
-    source: valuesData,
-    transform: [
-      ...getBinTransforms(getHistogramXBinning(options), valuesData),
-      ...getBinTransforms(getHistogramYBinning(options), valuesData),
-      getHistogramAggregateTransform(options, [
-        HISTOGRAM_BIN_START,
-        HISTOGRAM_BIN_END,
-        HISTOGRAM_Y_BIN_START,
-        HISTOGRAM_Y_BIN_END,
-      ]),
-      { type: 'joinaggregate', ops: ['sum'], fields: [base], as: [totalField] },
-      {
-        type: 'formula',
-        as: HISTOGRAM_PERCENT,
-        expr: `datum.${totalField} > 0 ? datum.${base} / datum.${totalField} : 0`,
-      },
-      ...getHistogramIdTransforms(options),
     ],
   };
 };
@@ -589,11 +499,8 @@ export const getHistogram2DBinsData = (options: HistogramSpecOptions): SourceDat
  * @param options - histogram spec options
  */
 export const addHistogramData = (data: Data[], options: HistogramSpecOptions): void => {
-  data.push(getHistogramValuesData(options));
-  if (isHistogramDodged(options)) data.push(getHistogramSeriesData(options));
-  data.push(isHistogram2D(options) ? getHistogram2DBinsData(options) : getHistogram1DBinsData(options));
   const curve = getHistogramDensityCurveData(options);
-  if (curve) data.push(curve);
+  data.push(getHistogramValuesData(options), getHistogramBinsData(options), ...(curve ? [curve] : []));
 };
 
 /**
@@ -607,65 +514,13 @@ export const getHistogramImputedSumTransforms = ({ weight }: HistogramSpecOption
     : [];
 
 /**
- * Gets the name of the data source that lists the visible series in legend order.
- * @param name - histogram name
- * @returns data name
- */
-export const getHistogramSeriesDataName = (name: string): string => `${name}_series`;
-
-/**
- * Gets the data source that lists the visible series in the color scale's order, for dodging.
- * @param options - histogram spec options
- * @returns SourceData
- */
-export const getHistogramSeriesData = (options: HistogramSpecOptions): SourceData => {
-  const [series] = getHistogramSeriesFields(options);
-  const orderField = `${options.name}_seriesOrder`;
-  const [indexField] = getHistogramDodgeFields(options.name);
-  return {
-    name: getHistogramSeriesDataName(options.name),
-    source: getHistogramValuesDataName(options.name),
-    transform: [
-      { type: 'aggregate', groupby: [series] },
-      { type: 'formula', as: orderField, expr: `indexof(domain('${COLOR_SCALE}'), ${getDatumFieldExpr(series)})` },
-      { type: 'collect', sort: { field: orderField } },
-      { type: 'window', sort: { field: orderField }, ops: ['row_number'], as: [indexField] },
-      { type: 'formula', as: indexField, expr: `datum.${indexField} - 1` },
-    ],
-  };
-};
-
-/**
- * Gets the fields holding a dodged bar's position among its bin's series.
- * @param name - histogram name
- * @returns [index field, count field]
- */
-export const getHistogramDodgeFields = (name: string): [string, string] => [`${name}_dodgeIndex`, `${name}_dodgeCount`];
-
-/**
- * Gets the transforms that place each dodged series within its bin.
- * @param options - histogram spec options
- * @returns transforms
- */
-export const getHistogramDodgeTransforms = (options: HistogramSpecOptions): Transforms[] => {
-  if (!isHistogramDodged(options)) return [];
-  const [series] = getHistogramSeriesFields(options);
-  const seriesData = getHistogramSeriesDataName(options.name);
-  const [indexField, countField] = getHistogramDodgeFields(options.name);
-  return [
-    { type: 'lookup', from: seriesData, key: series, fields: [series], values: [indexField], as: [indexField] },
-    { type: 'formula', as: countField, expr: `max(length(data('${seriesData}')), 1)` },
-  ];
-};
-
-/**
- * Whether the histogram draws a density curve; it needs an unweighted 1D histogram with a known bin width.
+ * Whether the histogram draws a density curve; it needs an unweighted histogram with a known bin width.
  * @param options - histogram spec options
  * @returns boolean
  */
 export const hasHistogramDensityCurve = (options: HistogramSpecOptions): boolean => {
   const { cumulative, densityCurve, weight, yValue } = options;
-  if (!densityCurve || weight || isHistogram2D(options)) return false;
+  if (!densityCurve || weight) return false;
   return !getValidBinEdges(options.binEdges) || yValue === 'density' || cumulative;
 };
 
@@ -705,7 +560,7 @@ export const getDensityCurveExtentExpr = (options: HistogramSpecOptions): string
 };
 
 /**
- * Gets the data source for the density curve, one estimate per series unless series are stacked.
+ * Gets the data source for the density curve, one estimate for all series together.
  * @param options - histogram spec options
  * @returns SourceData or undefined
  */
@@ -719,7 +574,8 @@ export const getHistogramDensityCurveData = (options: HistogramSpecOptions): Sou
       {
         type: 'kde',
         field: options.metric,
-        groupby: isHistogramStacked(options) ? [] : getHistogramSeriesFields(options),
+        // an explicit empty groupby skips the estimate when there are no rows
+        groupby: [],
         extent: { signal: getDensityCurveExtentExpr(options) },
         steps: 200,
         cumulative: options.cumulative,
@@ -727,7 +583,6 @@ export const getHistogramDensityCurveData = (options: HistogramSpecOptions): Sou
         as: [HISTOGRAM_CURVE_X, densityField],
       },
       { type: 'formula', as: HISTOGRAM_CURVE_Y, expr: `datum.${densityField} * ${getDensityCurveScaleExpr(options)}` },
-      ...getSeriesIdTransform(isHistogramStacked(options) ? [] : getHistogramSeriesFields(options)),
     ],
   };
 };

@@ -19,27 +19,15 @@ import {
   HISTOGRAM_BIN_END,
   HISTOGRAM_BIN_START,
   HISTOGRAM_Y1,
-  HISTOGRAM_Y_BIN_END,
-  HISTOGRAM_Y_BIN_START,
   MARK_ID,
 } from '@spectrum-charts/core-s2/constants';
-import { getColorSchemeColors } from '@spectrum-charts/core-s2/tokens';
 
 import { buildSpec } from '../chartSpecBuilder.js';
 import { initializeSpec } from '../specUtils.js';
-import {
-  HISTOGRAM_CELL_COLOR_SCHEME,
-  addData,
-  addHistogram,
-  addSignals,
-  getHistogramCellColorScale,
-  getHistogramCellLegends,
-  setScales,
-} from './histogramSpecBuilder.js';
+import { addData, addHistogram, addSignals, setScales } from './histogramSpecBuilder.js';
 import {
   colorSplitHistogramOptions,
   defaultHistogramOptions,
-  histogram2DOptions,
   interactiveHistogramOptions,
 } from './histogramTestUtils.js';
 
@@ -128,33 +116,6 @@ describe('setScales()', () => {
     const scales = setScales([{ name: COLOR_SCALE, type: 'ordinal' }], colorSplitHistogramOptions);
     expect(scales[0]).toHaveProperty('domain', { data: 'table', fields: ['series'] });
   });
-
-  test('bins the y scale and adds a cell color scale for 2D histograms', () => {
-    const scales = setScales([], histogram2DOptions);
-    expect(scales[1]).toMatchObject({
-      name: 'yLinear',
-      nice: false,
-      zero: false,
-      domain: { data: 'histogram0_bins', fields: [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END] },
-    });
-    expect(scales[2]).toStrictEqual(
-      getHistogramCellColorScale(histogram2DOptions, 'histogram0_bins', 'sequentialCerulean9', 'light')
-    );
-  });
-});
-
-describe('getHistogramCellColorScale()', () => {
-  test('maps count to the sequential scheme', () => {
-    expect(
-      getHistogramCellColorScale(histogram2DOptions, 'histogram0_bins', HISTOGRAM_CELL_COLOR_SCHEME, 'dark')
-    ).toStrictEqual({
-      name: 'histogram0_cellColor',
-      type: 'linear',
-      range: getColorSchemeColors(HISTOGRAM_CELL_COLOR_SCHEME, 'dark'),
-      domain: { data: 'histogram0_bins', field: 'count' },
-      zero: true,
-    });
-  });
 });
 
 describe('buildSpec() with a histogram', () => {
@@ -197,23 +158,5 @@ describe('density curve scales', () => {
         { data: 'histogram0_curveData', field: 'rscHistogramCurveY' },
       ],
     });
-  });
-});
-
-describe('getHistogramCellLegends()', () => {
-  test('adds a gradient legend for 2D cells', () => {
-    const legends = getHistogramCellLegends({ ...histogram2DOptions, cellLegendTitle: 'Count' });
-    expect(legends).toHaveLength(1);
-    expect(legends[0]).toMatchObject({ fill: 'histogram0_cellColor', type: 'gradient', title: 'Count' });
-  });
-
-  test('adds nothing for 1D histograms or when turned off', () => {
-    expect(getHistogramCellLegends(defaultHistogramOptions)).toStrictEqual([]);
-    expect(getHistogramCellLegends({ ...histogram2DOptions, cellLegend: false })).toStrictEqual([]);
-  });
-
-  test('uses the chosen cell colors', () => {
-    const scales = setScales([], { ...histogram2DOptions, cellColors: 'sequentialMagma9' });
-    expect(scales[2]).toHaveProperty('range', getColorSchemeColors('sequentialMagma9', 'light'));
   });
 });

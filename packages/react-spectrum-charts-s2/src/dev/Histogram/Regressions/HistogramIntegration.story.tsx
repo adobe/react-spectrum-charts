@@ -90,20 +90,6 @@ const seriesData = [
   { value: 0.7, series: 'B' },
   { value: 0.8, series: 'B' },
 ];
-const SeriesCurvesStory: StoryFn<HistogramProps> = (args) => (
-  <RegressionChart args={args} data={seriesData}>
-    <Legend highlight isToggleable />
-  </RegressionChart>
-);
-const SeriesCurves = bindWithProps(SeriesCurvesStory);
-SeriesCurves.args = { color: 'series', layout: 'dodged', binSize: 0.25, densityCurve: true };
-SeriesCurves.parameters = {
-  regression: {
-    description: 'Series density curves lost their base width and fade-in, and all faded on highlight.',
-    pr: 1135,
-  },
-};
-
 const ManyEdgesStory: StoryFn<HistogramProps> = (args) => (
   <RegressionChart args={args} data={[{ value: 1 }, { value: 1500 }]} />
 );
@@ -125,7 +111,6 @@ const EscapedFields = bindWithProps(EscapedFieldsStory);
 EscapedFields.args = {
   metric: 'response time',
   color: 'client-type',
-  layout: 'dodged',
   binSize: 0.25,
   densityCurve: true,
 };
@@ -157,13 +142,4 @@ InvalidObservations.parameters = {
   regression: { description: 'Nonempty data containing only invalid observations produced non-finite axes.', pr: 1135 },
 };
 
-export {
-  ExactExtent,
-  SharedAxes,
-  RetainedDensity,
-  SeriesCurves,
-  ManyEdges,
-  EscapedFields,
-  NonnegativeWeights,
-  InvalidObservations,
-};
+export { ExactExtent, SharedAxes, RetainedDensity, ManyEdges, EscapedFields, NonnegativeWeights, InvalidObservations };

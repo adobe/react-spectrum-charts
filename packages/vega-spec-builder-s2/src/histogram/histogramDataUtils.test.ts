@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data, SourceData, Transforms } from 'vega';
+import { Data, Transforms } from 'vega';
 
 import {
   FILTERED_TABLE,
@@ -25,8 +25,6 @@ import {
   HISTOGRAM_VALUE,
   HISTOGRAM_Y0,
   HISTOGRAM_Y1,
-  HISTOGRAM_Y_BIN_END,
-  HISTOGRAM_Y_BIN_START,
   MARK_ID,
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
@@ -42,29 +40,24 @@ import {
   getDefaultBinCountExpr,
   getDensityCurveExtentExpr,
   getDensityCurveScaleExpr,
-  getHistogram1DBinsData,
-  getHistogram2DBinsData,
   getHistogramAggregateTransform,
   getHistogramBaseField,
+  getHistogramBinsData,
   getHistogramDensityCurveData,
-  getHistogramDodgeTransforms,
   getHistogramIdTransforms,
-  getHistogramSeriesData,
   getHistogramSeriesFields,
   getHistogramStackTransforms,
   getHistogramValueField,
   getHistogramValueTransforms,
   getHistogramValuesData,
   getHistogramXBinning,
-  getHistogramYBinning,
   getUniformBinTransforms,
   getValidBinEdges,
   hasHistogramDensityCurve,
   isAnchored,
-  isHistogramDodged,
   isHistogramStacked,
 } from './histogramDataUtils.js';
-import { colorSplitHistogramOptions, defaultHistogramOptions, histogram2DOptions } from './histogramTestUtils.js';
+import { colorSplitHistogramOptions, defaultHistogramOptions } from './histogramTestUtils.js';
 
 const getTransform = (transforms: Transforms[] | undefined, type: Transforms['type']) =>
   transforms?.find((transform) => transform.type === type);
@@ -76,14 +69,6 @@ describe('getHistogramValuesData()', () => {
       source: FILTERED_TABLE,
       transform: [{ type: 'filter', expr: 'isNumber(datum.value) && isFinite(datum.value)' }],
     });
-  });
-
-  test('also requires a finite yMetric for 2D histograms', () => {
-    const data = getHistogramValuesData(histogram2DOptions);
-    expect(data.transform?.[0]).toHaveProperty(
-      'expr',
-      'isNumber(datum.value) && isFinite(datum.value) && isNumber(datum.y) && isFinite(datum.y)'
-    );
   });
 });
 
@@ -109,19 +94,11 @@ describe('getHistogramSeriesFields()', () => {
   test('returns nothing for a static color', () => {
     expect(getHistogramSeriesFields(defaultHistogramOptions)).toStrictEqual([]);
   });
-
-  test('ignores color for 2D histograms', () => {
-    expect(getHistogramSeriesFields({ ...histogram2DOptions, color: 'series' })).toStrictEqual([]);
-  });
 });
 
 describe('isHistogramStacked()', () => {
   test('stacks color-split series by default', () => {
     expect(isHistogramStacked(colorSplitHistogramOptions)).toBe(true);
-  });
-
-  test('does not stack overlaid series', () => {
-    expect(isHistogramStacked({ ...colorSplitHistogramOptions, layout: 'overlaid' })).toBe(false);
   });
 
   test('does not stack a single series', () => {
@@ -198,7 +175,7 @@ describe('custom bin edges', () => {
   const options = { ...defaultHistogramOptions, binEdges: [50, 0, 20] };
 
   test('bins with the sorted edges instead of the bin transform', () => {
-    const data = getHistogram1DBinsData(options);
+    const data = getHistogramBinsData(options);
     expect(getTransform(data.transform, 'bin')).toBeUndefined();
     expect(data.transform?.slice(0, 4)).toStrictEqual([
       { type: 'formula', as: 'binStartIndex', expr: getCustomBinIndexExpr('datum.value', [0, 20, 50]) },
@@ -224,9 +201,9 @@ describe('getBinStartsExpr()', () => {
   });
 });
 
-describe('getHistogram1DBinsData()', () => {
+describe('getHistogramBinsData()', () => {
   test('counts rows per bin and fills empty bins with zero', () => {
-    const data = getHistogram1DBinsData(defaultHistogramOptions);
+    const data = getHistogramBinsData(defaultHistogramOptions);
     expect(data.name).toBe('histogram0_bins');
     expect(data.source).toBe('histogram0_values');
     expect(getTransform(data.transform, 'aggregate')).toStrictEqual({
@@ -247,13 +224,13 @@ describe('getHistogram1DBinsData()', () => {
   });
 
   test('groups by the color key', () => {
-    const data = getHistogram1DBinsData(colorSplitHistogramOptions);
+    const data = getHistogramBinsData(colorSplitHistogramOptions);
     expect(getTransform(data.transform, 'aggregate')).toHaveProperty('groupby', [HISTOGRAM_BIN_START, 'series']);
     expect(getTransform(data.transform, 'impute')).toHaveProperty('groupby', ['series']);
   });
 
   test('sorts rows by bin', () => {
-    const data = getHistogram1DBinsData(colorSplitHistogramOptions);
+    const data = getHistogramBinsData(colorSplitHistogramOptions);
     expect(data.transform?.at(-1)).toStrictEqual({
       type: 'collect',
       sort: { field: [HISTOGRAM_BIN_START, 'series'] },
@@ -278,7 +255,7 @@ describe('getHistogramValueTransforms()', () => {
   test('computes percent and density from the total', () => {
     const transforms = getHistogramValueTransforms(defaultHistogramOptions);
     expect(transforms).toStrictEqual([
-      { type: 'joinaggregate', groupby: [], ops: ['sum'], fields: [HISTOGRAM_COUNT], as: ['histogram0_total'] },
+      { type: 'joinaggregate', ops: ['sum'], fields: [HISTOGRAM_COUNT], as: ['histogram0_total'] },
       {
         type: 'formula',
         as: HISTOGRAM_PERCENT,
@@ -289,14 +266,9 @@ describe('getHistogramValueTransforms()', () => {
     ]);
   });
 
-  test('normalizes overlaid series by their own total', () => {
-    const transforms = getHistogramValueTransforms({ ...colorSplitHistogramOptions, layout: 'overlaid' });
-    expect(transforms[0]).toHaveProperty('groupby', ['series']);
-  });
-
   test('normalizes stacked series by the overall total', () => {
     const transforms = getHistogramValueTransforms(colorSplitHistogramOptions);
-    expect(transforms[0]).toHaveProperty('groupby', []);
+    expect(transforms[0]).not.toHaveProperty('groupby');
   });
 
   test('accumulates counts and percents per series', () => {
@@ -356,42 +328,6 @@ describe('getHistogramIdTransforms()', () => {
       { type: 'formula', as: SERIES_ID, expr: 'datum.series' },
     ]);
   });
-
-  test('ids 2D cells by both bin starts', () => {
-    expect(getHistogramIdTransforms(histogram2DOptions)[0]).toHaveProperty(
-      'expr',
-      "'histogram0' + '|' + datum.binStart + '|' + datum.yBinStart"
-    );
-  });
-});
-
-describe('getHistogram2DBinsData()', () => {
-  test('bins both metrics and counts rows per cell', () => {
-    const data = getHistogram2DBinsData({ ...histogram2DOptions, yBinCount: 4, yBinSize: 2, yExtent: [0, 8] });
-    const bins = data.transform?.filter((transform) => transform.type === 'bin');
-    expect(bins).toHaveLength(2);
-    expect(bins?.[1]).toStrictEqual({
-      type: 'bin',
-      field: 'y',
-      extent: [0, 8],
-      maxbins: 4,
-      step: 2,
-      nice: false,
-      as: [HISTOGRAM_Y_BIN_START, HISTOGRAM_Y_BIN_END],
-      signal: 'histogram0_yBinParams',
-    });
-    expect(getTransform(data.transform, 'aggregate')).toHaveProperty('groupby', [
-      HISTOGRAM_BIN_START,
-      HISTOGRAM_BIN_END,
-      HISTOGRAM_Y_BIN_START,
-      HISTOGRAM_Y_BIN_END,
-    ]);
-    expect(getTransform(data.transform, 'impute')).toBeUndefined();
-  });
-
-  test('uses its own y extent signal', () => {
-    expect(getHistogramYBinning(histogram2DOptions)).toHaveProperty('extentSignal', 'histogram0_yExtent');
-  });
 });
 
 describe('addHistogramData()', () => {
@@ -399,18 +335,6 @@ describe('addHistogramData()', () => {
     const data: Data[] = [];
     addHistogramData(data, defaultHistogramOptions);
     expect(data.map(({ name }) => name)).toStrictEqual(['histogram0_values', 'histogram0_bins']);
-  });
-
-  test('adds 2D bins data for a yMetric', () => {
-    const data: Data[] = [];
-    addHistogramData(data, histogram2DOptions);
-    const aggregate = getTransform((data[1] as SourceData).transform, 'aggregate');
-    expect(aggregate).toHaveProperty('groupby', [
-      HISTOGRAM_BIN_START,
-      HISTOGRAM_BIN_END,
-      HISTOGRAM_Y_BIN_START,
-      HISTOGRAM_Y_BIN_END,
-    ]);
   });
 });
 
@@ -429,7 +353,7 @@ describe('weight', () => {
   });
 
   test('zeroes the sum of empty bins and plots it', () => {
-    const transforms = getHistogram1DBinsData(weighted).transform ?? [];
+    const transforms = getHistogramBinsData(weighted).transform ?? [];
     expect(transforms).toContainEqual({ type: 'formula', as: 'sum', expr: 'isValid(datum.sum) ? datum.sum : 0' });
     expect(transforms).toContainEqual({ type: 'formula', as: HISTOGRAM_VALUE, expr: 'datum.sum' });
   });
@@ -448,12 +372,17 @@ describe('binAnchor', () => {
   test('counts bins in whole steps from the anchor, covering the whole range', () => {
     const transforms = getBinTransforms(anchored, 'histogram0_values');
     expect(getTransform(transforms, 'bin')).not.toHaveProperty('anchor');
-    expect(transforms.slice(-3)).toStrictEqual([
-      {
-        type: 'formula',
-        as: 'binStartIndex',
-        expr: 'clamp(floor((datum.value - 5) / histogram0_binParams.step), floor((histogram0_extent[0] - 5) / histogram0_binParams.step), max(floor((histogram0_extent[0] - 5) / histogram0_binParams.step), ceil((histogram0_extent[1] - 5) / histogram0_binParams.step) - 1))',
-      },
+    expect(transforms.at(-1)).toStrictEqual({
+      type: 'formula',
+      as: 'binStartIndex',
+      expr: 'clamp(floor((datum.value - 5) / histogram0_binParams.step), floor((histogram0_extent[0] - 5) / histogram0_binParams.step), max(floor((histogram0_extent[0] - 5) / histogram0_binParams.step), ceil((histogram0_extent[1] - 5) / histogram0_binParams.step) - 1))',
+    });
+  });
+
+  test('sets bin edges from the index after empty bins are filled in', () => {
+    const transforms = getHistogramBinsData({ ...defaultHistogramOptions, binAnchor: 5 }).transform ?? [];
+    const imputeIndex = transforms.findIndex(({ type }) => type === 'impute');
+    expect(transforms.slice(imputeIndex + 1, imputeIndex + 3)).toStrictEqual([
       { type: 'formula', as: HISTOGRAM_BIN_START, expr: '5 + histogram0_binParams.step * datum.binStartIndex' },
       { type: 'formula', as: HISTOGRAM_BIN_END, expr: '5 + histogram0_binParams.step * (datum.binStartIndex + 1)' },
     ]);
@@ -461,7 +390,7 @@ describe('binAnchor', () => {
 
   test('fills empty bins by index', () => {
     expect(getBinStartsExpr(anchored)).toContain('sequence(floor((histogram0_extent[0] - 5)');
-    const data = getHistogram1DBinsData({ ...defaultHistogramOptions, binAnchor: 5 });
+    const data = getHistogramBinsData({ ...defaultHistogramOptions, binAnchor: 5 });
     expect(getTransform(data.transform, 'impute')).toHaveProperty('key', 'binStartIndex');
     expect(getTransform(data.transform, 'aggregate')).toHaveProperty('groupby', ['binStartIndex']);
   });
@@ -480,55 +409,6 @@ describe('binAnchor', () => {
   });
 });
 
-describe('dodged layout', () => {
-  const dodged = { ...colorSplitHistogramOptions, layout: 'dodged' as const };
-
-  test('only dodges color-split series', () => {
-    expect(isHistogramDodged(dodged)).toBe(true);
-    expect(isHistogramDodged({ ...defaultHistogramOptions, layout: 'dodged' })).toBe(false);
-  });
-
-  test('lists visible series in legend order', () => {
-    expect(getHistogramSeriesData(dodged)).toStrictEqual({
-      name: 'histogram0_series',
-      source: 'histogram0_values',
-      transform: [
-        { type: 'aggregate', groupby: ['series'] },
-        { type: 'formula', as: 'histogram0_seriesOrder', expr: "indexof(domain('color'), datum.series)" },
-        { type: 'collect', sort: { field: 'histogram0_seriesOrder' } },
-        {
-          type: 'window',
-          sort: { field: 'histogram0_seriesOrder' },
-          ops: ['row_number'],
-          as: ['histogram0_dodgeIndex'],
-        },
-        { type: 'formula', as: 'histogram0_dodgeIndex', expr: 'datum.histogram0_dodgeIndex - 1' },
-      ],
-    });
-  });
-
-  test('places each series within its bin', () => {
-    expect(getHistogramDodgeTransforms(dodged)).toStrictEqual([
-      {
-        type: 'lookup',
-        from: 'histogram0_series',
-        key: 'series',
-        fields: ['series'],
-        values: ['histogram0_dodgeIndex'],
-        as: ['histogram0_dodgeIndex'],
-      },
-      { type: 'formula', as: 'histogram0_dodgeCount', expr: "max(length(data('histogram0_series')), 1)" },
-    ]);
-    expect(getHistogramDodgeTransforms(colorSplitHistogramOptions)).toStrictEqual([]);
-  });
-
-  test('adds the series data before the bins', () => {
-    const data: Data[] = [];
-    addHistogramData(data, dodged);
-    expect(data.map(({ name }) => name)).toStrictEqual(['histogram0_values', 'histogram0_series', 'histogram0_bins']);
-  });
-});
-
 describe('density curve', () => {
   const curve = { ...defaultHistogramOptions, densityCurve: true };
 
@@ -536,7 +416,6 @@ describe('density curve', () => {
     [{}, true],
     [{ densityCurve: false }, false],
     [{ weight: 'revenue' }, false],
-    [{ yMetric: 'y' }, false],
     [{ binEdges: [0, 10, 50] }, false],
     [{ binEdges: [0, 10, 50], yValue: 'density' }, true],
     [{ binEdges: [0, 10, 50], cumulative: true }, true],
@@ -576,13 +455,9 @@ describe('density curve', () => {
     });
   });
 
-  test('estimates each overlaid series separately', () => {
-    const data = getHistogramDensityCurveData({
-      ...colorSplitHistogramOptions,
-      densityCurve: true,
-      layout: 'overlaid',
-    });
-    expect(data?.transform?.[0]).toHaveProperty('groupby', ['series']);
+  test('estimates stacked series together', () => {
+    const data = getHistogramDensityCurveData({ ...colorSplitHistogramOptions, densityCurve: true });
+    expect(data?.transform?.[0]).toHaveProperty('groupby', []);
   });
 
   test('is added after the bins', () => {

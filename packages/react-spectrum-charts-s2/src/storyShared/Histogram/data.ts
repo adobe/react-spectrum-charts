@@ -183,38 +183,3 @@ const drawResidentAge = (sex: ResidentAgeDatum['sex']): number => {
 export const residentAgeData: ResidentAgeDatum[] = (['Female', 'Male'] as const)
   .flatMap((sex) => Array.from({ length: 500 }, () => ({ id: 0, sex, age: drawResidentAge(sex) })))
   .map((datum, id) => ({ ...datum, id }));
-
-export interface SessionDatum extends Record<string, unknown> {
-  id: number;
-  /** Session length in minutes. */
-  sessionMinutes: number;
-  /** Pages viewed in the session; longer sessions view more pages. */
-  pagesViewed: number;
-}
-
-const sessionRandom = createRandom(314);
-
-/** 800 website sessions with log-normal durations and correlated page views. */
-export const sessionData: SessionDatum[] = Array.from({ length: 800 }, (_, id) => {
-  const sessionMinutes = Math.round(clamp(5 * Math.exp(0.65 * normal(sessionRandom)), 0.2, 29.9) * 10) / 10;
-  const pagesViewed = Math.max(1, Math.round(1 + sessionMinutes * 0.7 + normal(sessionRandom) * 1.6));
-  return { id, sessionMinutes, pagesViewed };
-});
-
-export interface HomeSaleDatum extends Record<string, unknown> {
-  id: number;
-  /** Living area in square feet. */
-  squareFeet: number;
-  /** Sale price in US dollars. */
-  price: number;
-}
-
-const homeRandom = createRandom(5150);
-
-/** 600 home sales where price rises with living area. */
-export const homeSaleData: HomeSaleDatum[] = Array.from({ length: 600 }, (_, id) => {
-  const squareFeet = Math.round(clamp(1900 * Math.exp(0.32 * normal(homeRandom)), 700, 4400) / 10) * 10;
-  const pricePerFoot = 210 + normal(homeRandom) * 35;
-  const price = Math.round(clamp(40000 + squareFeet * pricePerFoot, 120000, 1190000) / 1000) * 1000;
-  return { id, squareFeet, price };
-});

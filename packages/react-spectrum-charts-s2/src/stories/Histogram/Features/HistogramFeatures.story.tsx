@@ -14,12 +14,7 @@ import { ReactElement, useState } from 'react';
 import { StoryFn } from '@storybook/react';
 
 import { ActionButton } from '@react-spectrum/s2';
-import {
-  Datum,
-  HistogramCellColors,
-  HistogramDrawInEffect,
-  HistogramLayout,
-} from '@spectrum-charts/vega-spec-builder-s2';
+import { Datum, HistogramDrawInEffect } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend } from '../../../components/index.js';
@@ -38,15 +33,7 @@ export default {
 const defaultChartProps: ChartProps = { data: responseTimeData, height: 400, width: 600 };
 const defaultArgs: HistogramProps = { metric: 'responseTime' };
 
-const layoutOptions: HistogramLayout[] = ['stacked', 'overlaid', 'dodged'];
 const drawInEffectArgType = { control: 'inline-radio', options: ['grow', 'sweep', 'fade'] };
-const cellColorOptions: HistogramCellColors[] = [
-  'sequentialCerulean9',
-  'sequentialMagma9',
-  'sequentialViridis9',
-  'sequentialForest9',
-  'sequentialRose9',
-];
 
 interface HistogramStoryOptions {
   chartProps?: Partial<ChartProps>;
@@ -88,10 +75,6 @@ const RegionStory = createStory({ bottomTitle: 'Response time (ms)', legendTitle
 const PercentStory = createStory({
   bottomTitle: 'Response time (ms)',
   leftAxis: { grid: true, labelFormat: 'percentage' },
-});
-const TwoDimensionalStory = createStory({
-  bottomTitle: 'Response time (ms)',
-  leftAxis: { grid: true, title: 'Payload (KB)' },
 });
 const AgeDensityStory = createStory({ chartProps: { data: customerAgeData }, bottomTitle: 'Customer age' });
 const AgeStory = createStory({
@@ -150,27 +133,6 @@ const Color = bindWithProps(RegionStory);
 Color.args = { ...defaultArgs, color: 'region', binSize: 50 };
 Object.assign(Color, { parameters: { controls: { include: [] } } });
 
-const Layout = bindWithProps(RegionStory);
-Layout.args = { ...defaultArgs, color: 'region', layout: 'overlaid', binSize: 50 };
-Object.assign(Layout, {
-  parameters: { controls: { include: ['layout'] } },
-  argTypes: { layout: { control: 'radio', options: layoutOptions } },
-});
-
-const Dodged = bindWithProps(RegionStory);
-Dodged.args = {
-  ...defaultArgs,
-  color: 'region',
-  layout: 'dodged',
-  binSize: 100,
-  extent: [0, 1000],
-  drawInEffect: 'grow',
-};
-Object.assign(Dodged, {
-  parameters: { controls: { include: ['layout', 'drawInEffect'] } },
-  argTypes: { layout: { control: 'radio', options: layoutOptions }, drawInEffect: drawInEffectArgType },
-});
-
 const Horizontal = bindWithProps(HorizontalStory);
 Horizontal.args = {
   ...defaultArgs,
@@ -181,10 +143,9 @@ Horizontal.args = {
   drawInEffect: 'grow',
 };
 Object.assign(Horizontal, {
-  parameters: { controls: { include: ['orientation', 'layout', 'drawInEffect'] } },
+  parameters: { controls: { include: ['orientation', 'drawInEffect'] } },
   argTypes: {
     orientation: { control: 'inline-radio', options: ['vertical', 'horizontal'] },
-    layout: { control: 'radio', options: layoutOptions },
     drawInEffect: drawInEffectArgType,
   },
 });
@@ -209,28 +170,6 @@ const Cumulative = bindWithProps(PercentStory);
 Cumulative.args = { ...defaultArgs, cumulative: true, yValue: 'percent', binSize: 50 };
 Object.assign(Cumulative, { parameters: { controls: { include: ['cumulative'] } } });
 
-const TwoDimensional = bindWithProps(TwoDimensionalStory);
-TwoDimensional.args = { ...defaultArgs, yMetric: 'payloadKb', binSize: 50, yBinSize: 10, drawInEffect: 'grow' };
-Object.assign(TwoDimensional, {
-  argTypes: { drawInEffect: drawInEffectArgType },
-  parameters: { controls: { include: ['yBinSize', 'yBinCount', 'yExtent', 'drawInEffect'] } },
-});
-
-const CellColors = bindWithProps(TwoDimensionalStory);
-CellColors.args = {
-  ...defaultArgs,
-  yMetric: 'payloadKb',
-  binSize: 50,
-  yBinSize: 10,
-  cellColors: 'sequentialMagma9',
-  cellLegend: true,
-  cellLegendTitle: 'Requests',
-};
-Object.assign(CellColors, {
-  argTypes: { cellColors: { control: 'select', options: cellColorOptions } },
-  parameters: { controls: { include: ['cellColors', 'cellLegend', 'cellLegendTitle'] } },
-});
-
 const Tooltip = bindWithProps(ResponseTimeStory);
 Tooltip.args = { ...defaultArgs, binSize: 50, children: <ChartInspect>{binContent}</ChartInspect> };
 Object.assign(Tooltip, { parameters: { controls: { include: [] } } });
@@ -243,26 +182,16 @@ ChartPopoverStory.args = {
 };
 Object.assign(ChartPopoverStory, { parameters: { controls: { include: [] } } });
 
-const animationCharts: { effect: HistogramDrawInEffect; twoDimensional?: boolean }[] = [
-  { effect: 'grow' },
-  { effect: 'sweep' },
-  { effect: 'fade' },
-  { effect: 'grow', twoDimensional: true },
-];
+const animationEffects: HistogramDrawInEffect[] = ['grow', 'sweep', 'fade'];
 
 /** One small chart per draw-in effect, remounted together by Replay. */
-const AnimationChart = ({ effect, twoDimensional }: { effect: HistogramDrawInEffect; twoDimensional?: boolean }) => {
+const AnimationChart = ({ effect }: { effect: HistogramDrawInEffect }) => {
   const chartProps = useChartProps({ data: responseTimeData, height: 260, width: 380 });
   return (
     <Chart {...chartProps}>
       <Axis position="bottom" baseline ticks title="Response time (ms)" />
-      <Axis position="left" grid title={twoDimensional ? 'Payload (KB)' : undefined} />
-      <Histogram
-        metric="responseTime"
-        binSize={50}
-        drawInEffect={effect}
-        {...(twoDimensional ? { yMetric: 'payloadKb', yBinSize: 10 } : {})}
-      />
+      <Axis position="left" grid />
+      <Histogram metric="responseTime" binSize={50} drawInEffect={effect} />
     </Chart>
   );
 };
@@ -273,12 +202,12 @@ const AnimationsStory: StoryFn<HistogramProps> = (): ReactElement => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'flex-start' }}>
       <ActionButton onPress={() => setRun((count) => count + 1)}>Replay</ActionButton>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 380px)', gap: 24 }}>
-        {animationCharts.map(({ effect, twoDimensional }) => (
-          <figure key={`${effect}-${twoDimensional ? '2d' : '1d'}-${run}`} style={{ margin: 0 }}>
+        {animationEffects.map((effect) => (
+          <figure key={`${effect}-${run}`} style={{ margin: 0 }}>
             <figcaption style={{ fontFamily: 'sans-serif', marginBlockEnd: 8 }}>
-              <code>{`drawInEffect="${effect}"`}</code> {twoDimensional ? '(2D)' : ''}
+              <code>{`drawInEffect="${effect}"`}</code>
             </figcaption>
-            <AnimationChart effect={effect} twoDimensional={twoDimensional} />
+            <AnimationChart effect={effect} />
           </figure>
         ))}
       </div>
@@ -301,14 +230,10 @@ export {
   BinEdges,
   Weight,
   Color,
-  Layout,
-  Dodged,
   Percent,
   Density,
   DensityCurve,
   Cumulative,
-  TwoDimensional,
-  CellColors,
   Tooltip,
   ChartPopoverStory as ChartPopover,
   Animations,

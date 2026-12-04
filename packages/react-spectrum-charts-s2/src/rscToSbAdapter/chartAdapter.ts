@@ -14,7 +14,7 @@ import { ChartOptions } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { SanitizedSpecProps } from '../types/index.js';
 import { childrenToOptions } from './childrenAdapter.js';
-import { applyHistogramAxisTitleDefaults, applyHistogramCellLegendTitleDefaults } from './histogramAdapter.js';
+import { applyHistogramAxisTitleDefaults } from './histogramAdapter.js';
 
 export const rscPropsToSpecBuilderOptions = (
   { children, ...specProps }: SanitizedSpecProps,
@@ -25,7 +25,7 @@ export const rscPropsToSpecBuilderOptions = (
   return {
     ...specProps,
     axes: applyHistogramAxisTitleDefaults(axes, marks, locale),
-    marks: applyHistogramCellLegendTitleDefaults(marks, locale),
+    marks,
     legends,
     titles,
   };
