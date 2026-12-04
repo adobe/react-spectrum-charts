@@ -12,6 +12,7 @@
 - [Area](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/area.md): Stacked and floating area charts that show how series add up over time or fill a range between two values.
 - [Bullet](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/bullet.md): Bullet charts that compare one or more metrics against a target, with optional threshold bands.
 - [Combo](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/combo.md): Bar and line marks that share a dimension in one chart, with an optional second axis.
+- [Histogram](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/histogram.md): Histograms that show how a numeric field is distributed by counting or summing rows in bins, as counts, shares, or densities, with an optional density curve.
 - [Scatter](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/scatter.md): Scatter plots that show the relationship between two numeric values, with optional size, color, paths, labels, and trendlines.
 - [Axis](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/axis.md): Axes that label a chart's scales with formatted values, gridlines, reference lines, and thumbnails.
 - [Legend](https://opensource.adobe.com/react-spectrum-charts/s2/docs/docs/legend.md): A key that names each series in a chart, with options to hide, highlight, and describe series.
