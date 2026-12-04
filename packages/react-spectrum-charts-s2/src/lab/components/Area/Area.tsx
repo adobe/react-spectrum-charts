@@ -31,8 +31,13 @@ const Area: FC<AreaProps> = ({
   color = DEFAULT_COLOR,
   dimension = DEFAULT_TIME_DIMENSION,
   metric = DEFAULT_METRIC,
+  dualMetricAxis = false,
   metricEnd,
   metricStart,
+  metricRanges,
+  staticPoint,
+  staticPointStyle,
+  stackMode = 'standard',
   padding,
 }) => {
   return null;

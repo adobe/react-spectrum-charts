@@ -10,6 +10,8 @@ import { DataCode } from '@site/src/components/examples/DataCode';
 import {
   AreaAxisPlayground,
   AreaBandLinePlayground,
+  AreaConfidencePlayground,
+  AreaDualAxisPlayground,
   AreaFloatingPlayground,
   AreaGapPlayground,
   AreaHiddenSeriesPlayground,
@@ -21,6 +23,7 @@ import {
   AreaPaddingPlayground,
   AreaPlayground,
   AreaScaleTypePlayground,
+  AreaStackModePlayground,
   AreaStatesPlayground,
 } from '@site/src/playgrounds/area';
 
@@ -96,6 +99,15 @@ top. In `channelSessionsData`, `stackOrder` puts Organic search on top and Email
 
 <AreaOrderPlayground />
 
+### stackMode
+
+Set `stackMode="percent"` to stack each dimension value to 100%, so each series shows its
+share of the total. The y axis runs from 0 to 1; set `numberFormat=".0%"` on the `Axis` to
+label it as percentages. Hiding a series in the legend recalculates the shares. Percent stacks
+don't show `metricRanges`, and `stackMode` has no effect with `metricStart` and `metricEnd`.
+
+<AreaStackModePlayground />
+
 ### opacity
 
 `opacity` sets the fill opacity, from 0 to 1. The default is `0.8`. Stacked series don't overlap,
@@ -122,6 +134,32 @@ its confidence band. Put `Area` before `Line` so the line draws on top.
 <DataCode name="forecastData" />
 
 <AreaBandLinePlayground />
+
+### Confidence ranges and anomaly markers
+
+`metricRanges` adds confidence bands and center lines on the area's own series scales,
+including an independent secondary scale. Each entry names `metricStart`, `metricEnd`, and
+the center-line `metric`; `rangeOpacity`, `lineOpacity`, `lineType`, and `lineWidth` control
+their appearance. Both band bounds must be finite, otherwise the band leaves a gap.
+
+Set `displayOnHover` to show a band's hovered, selected, or programmatically highlighted
+series. With only one visible series its band shows automatically. Hidden series have no
+overlays. `scaleAxisToFit` includes the range fields in automatic axis domains; an explicit
+`Axis.range` still wins.
+
+`staticPoint={true}` marks every finite, in-bounds point on the top edge.
+Use a field name such as `staticPoint="isAnomaly"` to mark only points with a truthy flag.
+`staticPointStyle="hollow"` draws a background-colored center; the default is `solid`.
+Area displays supplied anomaly data, not a statistical anomaly detector.
+
+<AreaConfidencePlayground />
+
+Range values must already use **plotted coordinates**; normalize them with the same
+transformation as their series. On a stacked area, give each range in the series' own units:
+`Area` adds the total of the visible series stacked below it, so a band sits on its own layer
+and moves when the legend hides a series below it.
+For unstacked anomaly charts, set `metricStart` to a zero-valued field and `metricEnd`
+to the observed value, then provide expected values and confidence bounds in `metricRanges`.
 
 ## Scale types
 
@@ -164,6 +202,19 @@ Axis labels follow the chart's `locale`.
 
 <AreaAxisPlayground />
 
+### Dual y-axis
+
+Set `dualMetricAxis` on `Area` to put the last series in the color-domain order on an
+independent secondary y-axis. Add the left metric axis before the right one. With `metric`,
+the remaining series stack on the primary axis; the secondary series starts at zero and
+overlaps that stack. With `metricStart` and `metricEnd`, each series keeps its own bounds.
+
+Hiding a series doesn't reassign the secondary axis. Hover points and popover anchors use
+the corresponding series' scale. The default is `false`, so existing areas keep one shared
+y-axis.
+
+<AreaDualAxisPlayground />
+
 ## Legend
 
 Add `Legend` as a sibling of `Area` to list the series.
@@ -190,8 +241,10 @@ Add `ChartInspect` as a child of `Area` to show details on hover and `ChartPopov
 details on click. Both take a function as children that receives the hovered point and returns
 the content. Without children, they highlight the area but show no content.
 
-Hovering follows the nearest dimension value: it adds a point on the top edge of the hovered
-series, draws a vertical rule, and fades the other series. `highlightBy` on `ChartInspect`
+Hovering anywhere in the plot targets the nearest point on a series' top edge, like `Line`, so
+thin or overlapped areas stay reachable. It adds a point on the top edge of the hovered series,
+draws a vertical rule, and fades the other series. Null values and points outside the plot can't
+be hovered. `highlightBy` on `ChartInspect`
 changes what stays highlighted:
 
 - `item` (default): the hovered point, with a rule.
@@ -201,6 +254,8 @@ changes what stays highlighted:
 
 Clicking a series with `ChartPopover` outlines it and fades the others. `rightClick` opens the
 popover on right-click instead.
+
+Hover points at the plot edges remain fully visible without changing the plot size.
 
 <AreaInteractionPlayground />
 

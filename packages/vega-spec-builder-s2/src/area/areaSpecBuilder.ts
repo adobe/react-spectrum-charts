@@ -22,8 +22,10 @@ import {
   DEFAULT_TIME_DIMENSION,
   FILTERED_TABLE,
   GROUP_ID,
+  LAST_RSC_SERIES_ID,
   SELECTED_ITEM,
   SELECTED_SERIES,
+  SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
 import { spectrumColors } from '@spectrum-charts/core-s2/tokens';
 import { toCamelCase } from '@spectrum-charts/core-s2/utils';
@@ -35,12 +37,22 @@ import {
   isHighlightedByGroup,
 } from '../chartInspect/chartInspectUtils.js';
 import { addTimeTransform, getFilteredTableData, getTableData, getTransformSort } from '../data/dataUtils.js';
-import { getInteractiveMarkName, getSeriesFacet, hasInspect, hasPopover, isInteractive } from '../marks/markUtils.js';
+import {
+  getInteractiveMarkName,
+  getSeriesFacet,
+  getVoronoiPath,
+  hasInspect,
+  hasPopover,
+  isInteractive,
+} from '../marks/markUtils.js';
 import { addContinuousDimensionScale, addFieldToFacetScaleDomain, addMetricScale } from '../scale/scaleSpecBuilder.js';
+import { getDualAxisScaleNames } from '../scale/scaleUtils.js';
 import {
   addHoveredItemSignal,
   getControlledHoveredGroupSignal,
   getControlledHoveredIdSignal,
+  getFirstRscSeriesIdSignal,
+  getLastRscSeriesIdSignal,
 } from '../signal/signalSpecBuilder.js';
 import { addUserMetaInteractiveMark } from '../specUtils.js';
 import {
@@ -52,7 +64,14 @@ import {
   ScSpec,
   ScaleType,
 } from '../types/index.js';
-import { getAreaMark, getX } from './areaUtils.js';
+import {
+  getAreaMetricRangeStackTransforms,
+  getAreaMetricRanges,
+  getAreaOverlayData,
+  getAreaOverlayMarks,
+  getAreaTopInPlotExpr,
+} from './areaOverlayUtils.js';
+import { getAreaMark, getAreaYEncoding, getX } from './areaUtils.js';
 
 export const addArea = produce<
   ScSpec,
@@ -66,6 +85,7 @@ export const addArea = produce<
       color = DEFAULT_COLOR,
       colorScheme = DEFAULT_COLOR_SCHEME,
       dimension = DEFAULT_TIME_DIMENSION,
+      dualMetricAxis = false,
       index = 0,
       metric = DEFAULT_METRIC,
       metricStart,
@@ -77,6 +97,9 @@ export const addArea = produce<
     }
   ) => {
     const areaName = toCamelCase(name || `area${index}`);
+    // ranges are in data units, so they cannot be placed on a percent stack
+    const metricRanges =
+      options.stackMode === 'percent' && !(metricStart && metricEnd) ? undefined : options.metricRanges;
     // put options back together now that all defaults are set
     const areaOptions: AreaSpecOptions = {
       chartPopovers,
@@ -84,9 +107,10 @@ export const addArea = produce<
       color,
       colorScheme,
       dimension,
+      dualMetricAxis,
       index,
       interactiveMarkName: getInteractiveMarkName(
-        { chartPopovers, chartInspects, highlightedItem: options.highlightedItem },
+        { chartPopovers, chartInspects, metricRanges, highlightedItem: options.highlightedItem },
         areaName
       ),
       metric,
@@ -96,6 +120,7 @@ export const addArea = produce<
       metricStart,
       metricEnd,
       ...options,
+      metricRanges,
     };
 
     // if either start or end is defined but not both, error to the console and default back to metric
@@ -121,7 +146,8 @@ export const addArea = produce<
 );
 
 export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) => {
-  const { color, dimension, metric, metricEnd, metricStart, name, order, scaleType } = areaOptions;
+  const { color, dimension, dualMetricAxis, metric, metricEnd, metricStart, name, order, scaleType, stackMode } =
+    areaOptions;
   if (scaleType === 'time') {
     const tableData = getTableData(data);
     tableData.transform = addTimeTransform(tableData.transform ?? [], dimension);
@@ -132,14 +158,49 @@ export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) =>
     // if metricEnd and metricStart don't exist, then we are using metric so we will support stacked
     filteredTableData.transform = [
       ...(filteredTableData.transform ?? []),
+      ...(dualMetricAxis
+        ? [
+            {
+              type: 'formula' as const,
+              expr: `datum.${SERIES_ID} === ${LAST_RSC_SERIES_ID}`,
+              as: `${name}_metricAxis`,
+            },
+          ]
+        : []),
       {
         type: 'stack',
-        groupby: [dimension],
+        groupby: dualMetricAxis ? [dimension, `${name}_metricAxis`] : [dimension],
         field: metric,
         sort: getTransformSort(order),
         as: [`${metric}0`, `${metric}1`],
+        ...(stackMode === 'percent' ? { offset: 'normalize' as const } : {}),
       },
+      // a normalized stack whose values sum to zero divides by zero, so draw it flat at the baseline
+      ...(stackMode === 'percent'
+        ? [`${metric}0`, `${metric}1`].map((field) => ({
+            type: 'formula' as const,
+            expr: `isFinite(datum[${JSON.stringify(field)}]) ? datum[${JSON.stringify(field)}] : 0`,
+            as: field,
+          }))
+        : []),
+      ...getAreaMetricRangeStackTransforms(areaOptions),
     ];
+  }
+
+  if (dualMetricAxis) {
+    const { primaryDomain, secondaryDomain } = getDualAxisScaleNames('yLinear');
+    data.push(
+      {
+        name: primaryDomain,
+        source: FILTERED_TABLE,
+        transform: [{ type: 'filter', expr: `datum.${SERIES_ID} !== ${LAST_RSC_SERIES_ID}` }],
+      },
+      {
+        name: secondaryDomain,
+        source: FILTERED_TABLE,
+        transform: [{ type: 'filter', expr: `datum.${SERIES_ID} === ${LAST_RSC_SERIES_ID}` }],
+      }
+    );
   }
 
   const areaHasPopover = hasPopover(areaOptions);
@@ -165,6 +226,18 @@ export const addData = produce<Data[], [AreaSpecOptions]>((data, areaOptions) =>
     });
   }
   addInspectData(data, areaOptions, false);
+  data.push(...getAreaOverlayData(areaOptions));
+  if (isInteractive(areaOptions)) {
+    const excludeDataKeys = areaOptions.chartInspects[0]?.excludeDataKeys ?? [];
+    data.push({
+      name: `${name}_hoverPoints`,
+      source: FILTERED_TABLE,
+      transform: [
+        ...excludeDataKeys.map((key) => ({ type: 'filter' as const, expr: `!datum[${JSON.stringify(key)}]` })),
+        { type: 'filter', expr: getAreaTopInPlotExpr(areaOptions) },
+      ],
+    });
+  }
 });
 
 export const getAreaHighlightedData = (
@@ -199,14 +272,20 @@ export const getAreaHighlightedData = (
 };
 
 export const addSignals = produce<Signal[], [AreaSpecOptions]>((signals, areaOptions) => {
-  const { chartInspects, name } = areaOptions;
+  const { chartInspects, dualMetricAxis, name } = areaOptions;
+  if (dualMetricAxis) {
+    for (const signal of [getFirstRscSeriesIdSignal(), getLastRscSeriesIdSignal()]) {
+      if (!signals.some(({ name }) => name === signal.name)) signals.push(signal);
+    }
+  }
   if (!isInteractive(areaOptions)) return;
-  addHoveredItemSignal(signals, name, undefined, 1, chartInspects[0]?.excludeDataKeys);
-  addHighlightedItemEvents(signals, name);
+  // datum.datum because the voronoi mark uses datumOrder=2
+  addHoveredItemSignal(signals, name, `${name}_voronoi`, 2, chartInspects[0]?.excludeDataKeys);
+  addHighlightedItemEvents(signals, `${name}_voronoi`);
   if (isHighlightedByGroup(areaOptions)) {
-    signals.push(getControlledHoveredGroupSignal(name));
+    signals.push(getControlledHoveredGroupSignal(name, `${name}_voronoi`));
   } else {
-    signals.push(getControlledHoveredIdSignal(name));
+    signals.push(getControlledHoveredIdSignal(name, `${name}_voronoi`));
   }
   addInspectSignals(signals, areaOptions);
 });
@@ -227,21 +306,39 @@ export const addHighlightedItemEvents = (signals: Signal[], areaName: string) =>
   }
 };
 
-export const setScales = produce<Scale[], [AreaSpecOptions]>(
-  (scales, { metric, metricEnd, metricStart, dimension, color, scaleType, padding }) => {
-    // add dimension scale
-    addContinuousDimensionScale(scales, { scaleType, dimension, padding });
-    // add color to the color domain
-    addFieldToFacetScaleDomain(scales, COLOR_SCALE, color);
-    // find the linear scale and add our field to it
-    if (!metricEnd || !metricStart) {
-      metricStart = `${metric}0`;
-      metricEnd = `${metric}1`;
-    }
-    addMetricScale(scales, [metricStart, metricEnd]);
-    return scales;
+export const setScales = produce<Scale[], [AreaSpecOptions]>((scales, options) => {
+  let { metricEnd, metricStart } = options;
+  const { metric, dimension, dualMetricAxis, color, scaleType, padding } = options;
+  // add dimension scale
+  addContinuousDimensionScale(scales, { scaleType, dimension, padding });
+  // add color to the color domain
+  addFieldToFacetScaleDomain(scales, COLOR_SCALE, color);
+  // find the linear scale and add our field to it
+  if (!metricEnd || !metricStart) {
+    metricStart = `${metric}0`;
+    metricEnd = `${metric}1`;
   }
-);
+  const metricFields = [metricStart, metricEnd];
+  for (const range of getAreaMetricRanges(options)) {
+    if (range.scaleAxisToFit) metricFields.push(range.metricStart, range.metricEnd, range.metric);
+  }
+  addMetricScale(scales, metricFields);
+  if (dualMetricAxis) {
+    const { primaryScale, secondaryScale, primaryDomain, secondaryDomain } = getDualAxisScaleNames('yLinear');
+    addMetricScale(scales, metricFields, 'y', primaryScale, primaryDomain);
+    addMetricScale(scales, metricFields, 'y', secondaryScale, secondaryDomain);
+    for (const [scaleName, domainName] of [
+      [primaryScale, primaryDomain],
+      [secondaryScale, secondaryDomain],
+    ]) {
+      const scale = scales.find(({ name }) => name === scaleName);
+      if (scale) {
+        scale.domainRaw = { signal: `length(data('${domainName}')) ? null : [0, 1]` };
+      }
+    }
+  }
+  return scales;
+});
 
 export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptions) => {
   const {
@@ -250,6 +347,7 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
     color,
     colorScheme,
     dimension,
+    dualMetricAxis,
     highlightedItem,
     metric,
     name,
@@ -267,14 +365,17 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
     {
       name: `${name}_group`,
       type: 'group',
+      clip: true,
       ...getSeriesFacet(`${name}_facet`, FILTERED_TABLE, color),
       marks: [
         getAreaMark({
           chartPopovers,
           chartInspects,
+          metricRanges: areaOptions.metricRanges,
           color,
           colorScheme,
           dimension,
+          dualMetricAxis,
           isHighlightedByGroup: isHighlightedByGroup(areaOptions),
           isStacked,
           highlightedItem,
@@ -284,14 +385,57 @@ export const addAreaMarks = produce<Mark[], [AreaSpecOptions]>((marks, areaOptio
           opacity,
           scaleType,
         }),
+        ...getAreaHighlightBoundsMarks(areaOptions, `${name}_group`),
         ...getAnchorPointMark(areaOptions),
       ],
     },
-    ...getSelectedAreaMarks({ chartPopovers, name, scaleType, color, dimension, metricEnd, metricStart }),
-    ...getHoverMarks(areaOptions)
+    ...getSelectedAreaMarks({
+      chartPopovers,
+      name,
+      scaleType,
+      color,
+      dimension,
+      dualMetricAxis,
+      metricEnd,
+      metricStart,
+    }),
+    ...getAreaOverlayMarks(areaOptions),
+    ...getHoverMarks(areaOptions),
+    ...getAreaVoronoiMarks(areaOptions)
   );
   return marks;
 });
+
+/**
+ * Hovers the nearest top-edge point anywhere in the plot, like Line, so thin or overlapped areas stay reachable.
+ * @param areaOptions
+ * @returns Mark[]
+ */
+const getAreaVoronoiMarks = (areaOptions: AreaSpecOptions): Mark[] => {
+  const { name, dimension, scaleType } = areaOptions;
+  if (!isInteractive(areaOptions)) return [];
+  return [
+    {
+      name: `${name}_pointsForVoronoi`,
+      type: 'symbol',
+      from: { data: `${name}_hoverPoints` },
+      interactive: false,
+      encode: {
+        enter: {
+          fill: { value: 'transparent' },
+          stroke: { value: 'transparent' },
+          // zero-size points keep the voronoi sites from changing the autosized plot
+          size: { value: 0 },
+        },
+        update: {
+          x: getX(scaleType, dimension),
+          y: getAreaYEncoding(areaOptions, getHoverPointMetric(areaOptions)),
+        },
+      },
+    },
+    getVoronoiPath(areaOptions, `${name}_pointsForVoronoi`),
+  ];
+};
 
 /**
  * Gets the field for the top edge of the area, used to position hover and anchor points.
@@ -320,11 +464,29 @@ const getAnchorPointMark = (areaOptions: AreaSpecOptions): Mark[] => {
         },
         update: {
           x: getX(scaleType, dimension),
-          y: { scale: 'yLinear', field: getHoverPointMetric(areaOptions) },
+          y: getAreaYEncoding(areaOptions, getHoverPointMetric(areaOptions)),
         },
       },
     },
   ];
+};
+
+// Reserve the anchor's extent inside series groups too, so hovering cannot move a top legend.
+const getAreaHighlightBoundsMarks = (areaOptions: AreaSpecOptions, name: string): Mark[] => {
+  // Keep opacity nonzero so Vega includes stroke width in the reserved bounds.
+  return (isInteractive(areaOptions) || areaOptions.highlightedItem !== undefined ? [0, 1] : []).map((edge) => ({
+    name: `${name}_highlightBounds${edge}`,
+    type: 'symbol',
+    interactive: false,
+    encode: {
+      update: {
+        x: edge ? { signal: 'width' } : { value: 0 },
+        y: edge ? { signal: 'height' } : { value: 0 },
+        stroke: { value: 'transparent' },
+        fill: { value: 'transparent' },
+      },
+    },
+  }));
 };
 
 /**
@@ -341,7 +503,7 @@ const getHoverMarks = (areaOptions: AreaSpecOptions): Mark[] => {
       encode: {
         update: {
           x: getX(scaleType, dimension),
-          y: { scale: 'yLinear', field: getHoverPointMetric(areaOptions) },
+          y: getAreaYEncoding(areaOptions, getHoverPointMetric(areaOptions)),
           stroke: { scale: COLOR_SCALE, field: color },
           fill: { signal: BACKGROUND_COLOR },
         },
@@ -367,7 +529,7 @@ const getHoverMarks = (areaOptions: AreaSpecOptions): Mark[] => {
       },
     },
   });
-  return highlightMarks;
+  return [...getAreaHighlightBoundsMarks(areaOptions, name), ...highlightMarks];
 };
 
 /**
@@ -379,6 +541,7 @@ const getSelectedAreaMarks = ({
   scaleType,
   color,
   dimension,
+  dualMetricAxis,
   metricEnd,
   metricStart,
 }: {
@@ -387,6 +550,7 @@ const getSelectedAreaMarks = ({
   scaleType: ScaleType;
   color: string;
   dimension: string;
+  dualMetricAxis?: boolean;
   metricEnd: string;
   metricStart: string;
 }): Mark[] => {
@@ -395,6 +559,7 @@ const getSelectedAreaMarks = ({
     {
       name: `${name}_selectBorder`,
       type: 'area',
+      clip: true,
       from: { data: `${name}_selectedDataSeries` },
       interactive: false,
       encode: {
@@ -404,8 +569,8 @@ const getSelectedAreaMarks = ({
           strokeJoin: { value: 'round' },
         },
         update: {
-          y: { scale: 'yLinear', field: metricStart },
-          y2: { scale: 'yLinear', field: metricEnd },
+          y: getAreaYEncoding({ dualMetricAxis }, metricStart),
+          y2: getAreaYEncoding({ dualMetricAxis }, metricEnd),
           // need to fill this so the white border doesn't slightly bleed around the blue select border
           fill: { scale: COLOR_SCALE, field: color },
           // this has to be in update because when you resize the window that doesn't rebuild the spec

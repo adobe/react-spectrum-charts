@@ -9,9 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Content, Heading, Text } from '@react-spectrum/s2';
 import React, { Children, ReactElement, ReactNode, isValidElement } from 'react';
 
+import { Content, Heading, Text } from '@react-spectrum/s2';
 import {
   Axis,
   ChartInspect,
@@ -71,6 +71,7 @@ const getAreaPreviewSize = (element: ReactElement): PreviewSize => {
   const children = (element.props as { children?: ReactNode }).children;
   const axes = findElements(children, 'Axis');
   const leftAxis = axes.find((axis) => axis.props.position === 'left');
+  const rightAxis = axes.find((axis) => axis.props.position === 'right');
   const bottomAxis = axes.find((axis) => axis.props.position === 'bottom');
   const [legend] = findElements(children, 'Legend');
   const legendPosition = (legend?.props.position as string | undefined) ?? 'bottom';
@@ -78,6 +79,7 @@ const getAreaPreviewSize = (element: ReactElement): PreviewSize => {
   let width = PLOT_WIDTH;
   let height = PLOT_HEIGHT;
   if (leftAxis) width += LEFT_AXIS_WIDTH + (leftAxis.props.title ? LEFT_AXIS_TITLE_WIDTH : 0);
+  if (rightAxis) width += LEFT_AXIS_WIDTH + (rightAxis.props.title ? LEFT_AXIS_TITLE_WIDTH : 0);
   if (bottomAxis) {
     height += bottomAxis.props.labelFormat === 'time' ? TIME_AXIS_HEIGHT : BOTTOM_AXIS_HEIGHT;
     if (bottomAxis.props.title) height += BOTTOM_AXIS_TITLE_HEIGHT;
@@ -173,6 +175,27 @@ export const AreaPlayground = () => (
   />
 );
 
+export const AreaDualAxisPlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={[
+      { group: 'Area', name: 'dualMetricAxis', doc: 'Area.dualMetricAxis', type: 'boolean', defaultValue: true },
+      { group: 'Legend', name: 'isToggleable', doc: 'Legend.isToggleable', type: 'boolean', defaultValue: true },
+    ]}
+    render={({ dualMetricAxis = true, isToggleable = true }) => (
+      <Chart data={channelSessionsData}>
+        <Axis position="left" grid title="Primary channels" />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        {dualMetricAxis && <Axis position="right" title="Last channel" />}
+        <Area metric="sessions" color="channel" dualMetricAxis={Boolean(dualMetricAxis)}>
+          <ChartInspect>{sessionsContent}</ChartInspect>
+        </Area>
+        <Legend isToggleable={Boolean(isToggleable)} />
+      </Chart>
+    )}
+  />
+);
+
 const gapControls: PlaygroundControl[] = [
   {
     name: 'metrics',
@@ -260,6 +283,30 @@ export const AreaOrderPlayground = () => (
   />
 );
 
+const stackModeControls: PlaygroundControl[] = [
+  { name: 'stackMode', type: 'select', options: ['standard', 'percent'], defaultValue: 'percent' },
+];
+
+/**
+ * Playground for standard and 100% stacking.
+ * @returns playground element
+ */
+export const AreaStackModePlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={stackModeControls}
+    component="Area"
+    render={({ stackMode = 'percent' }) => (
+      <Chart data={channelSessionsData}>
+        <Axis position="left" grid numberFormat={stackMode === 'percent' ? '.0%' : undefined} />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        <Area metric="sessions" color="channel" stackMode={stackMode as 'standard' | 'percent'} />
+        <Legend />
+      </Chart>
+    )}
+  />
+);
+
 const floatingContent = withSource(
   (datum: Record<string, unknown>) => (
     <div>
@@ -314,6 +361,40 @@ export const AreaBandLinePlayground = () => (
         <Axis position="bottom" labelFormat="time" granularity="week" baseline />
         <Area metricStart="low" metricEnd="high" opacity={(opacity ?? 0.3) as number} />
         {line !== false && <Line metric="visits" />}
+      </Chart>
+    )}
+  />
+);
+
+export const AreaConfidencePlayground = () => (
+  <PropPlayground
+    previewSize={getAreaPreviewSize}
+    controls={[
+      { group: 'Metric range', name: 'displayOnHover', type: 'boolean', defaultValue: true },
+      { group: 'Metric range', name: 'scaleAxisToFit', type: 'boolean', defaultValue: true },
+      { group: 'Area', name: 'staticPoint', type: 'boolean', defaultValue: true },
+      { group: 'Area', name: 'staticPointStyle', type: 'select', options: ['solid', 'hollow'], defaultValue: 'hollow' },
+    ]}
+    render={({ displayOnHover, scaleAxisToFit, staticPoint, staticPointStyle }) => (
+      <Chart data={forecastData}>
+        <Axis position="left" grid />
+        <Axis position="bottom" labelFormat="time" granularity="week" baseline />
+        <Area
+          metric="visits"
+          metricRanges={[
+            {
+              metric: 'visits',
+              metricStart: 'low',
+              metricEnd: 'high',
+              displayOnHover: Boolean(displayOnHover),
+              scaleAxisToFit: Boolean(scaleAxisToFit),
+              lineType: 'shortDash',
+              rangeOpacity: 0.2,
+            },
+          ]}
+          staticPoint={Boolean(staticPoint)}
+          staticPointStyle={staticPointStyle as 'solid' | 'hollow'}
+        />
       </Chart>
     )}
   />

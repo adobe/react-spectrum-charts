@@ -32,11 +32,11 @@ export const hasSignalByName = (signals: Signal[], name: string) => {
  *  Returns a controlled hover signal.
  *  Controlled hover signals get manually updated via the view in Chart.tsx
  */
-export const getControlledHoveredIdSignal = (name: string): Signal => {
+export const getControlledHoveredIdSignal = (name: string, targetName = name): Signal => {
   return {
     name: `${name}_controlledHoveredId`,
     value: null,
-    on: [{ events: `@${name}:mouseout`, update: 'null' }],
+    on: [{ events: `@${targetName}:mouseout`, update: 'null' }],
   };
 };
 
@@ -44,11 +44,11 @@ export const getControlledHoveredIdSignal = (name: string): Signal => {
  *  Returns a controlled hover signal.
  *  Controlled hover signals get manually updated via the view in Chart.tsx
  */
-export const getControlledHoveredGroupSignal = (name: string): Signal => {
+export const getControlledHoveredGroupSignal = (name: string, targetName = name): Signal => {
   return {
     name: `${name}_controlledHoveredGroup`,
     value: null,
-    on: [{ events: `@${name}:mouseout`, update: 'null' }],
+    on: [{ events: `@${targetName}:mouseout`, update: 'null' }],
   };
 };
 

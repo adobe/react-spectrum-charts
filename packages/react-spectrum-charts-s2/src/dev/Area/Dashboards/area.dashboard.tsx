@@ -17,6 +17,7 @@ import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend, Line, ReferenceLine, Title } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
 import { Area } from '../../../lab/index.js';
+import { ReferenceLineProps } from '../../../types/axis/referenceLine.types.js';
 import {
   AreaProps,
   AxisProps,
@@ -26,7 +27,6 @@ import {
   LegendProps,
   TitleProps,
 } from '../../../types/index.js';
-import { ReferenceLineProps } from '../../../types/axis/referenceLine.types.js';
 import {
   Variation,
   VariationDashboard,
@@ -203,10 +203,11 @@ const CallbackVariation = ({ render }: { render: (log: (message: string) => void
   );
 };
 
-const categoricalAxes = (title: string) => (): ReactElement[] => [
-  <Axis key="dimension" position="bottom" baseline title={title} />,
-  <Axis key="metric" position="left" grid numberFormat="shortNumber" />,
-];
+const categoricalAxes = (title: string) => (): ReactElement[] =>
+  [
+    <Axis key="dimension" position="bottom" baseline title={title} />,
+    <Axis key="metric" position="left" grid numberFormat="shortNumber" />,
+  ];
 
 const baseAreaVariations: Variation[] = [
   {
@@ -215,7 +216,15 @@ const baseAreaVariations: Variation[] = [
     description: 'Single series with every Area default: datetime × value, colored by series, 0.8 opacity.',
     dataset: 'single',
     usesDashboardDataset: false,
-    coverage: ['color=series', 'dimension=datetime', 'metric=value', 'opacity=0.8', 'scaleType=time', 'name=area0'],
+    coverage: [
+      'color=series',
+      'dimension=datetime',
+      'metric=value',
+      'opacity=0.8',
+      'scaleType=time',
+      'name=area0',
+      'stackMode=standard',
+    ],
     render: () => <AreaVariationChart data={singleAreaData} />,
   },
   {
@@ -225,6 +234,104 @@ const baseAreaVariations: Variation[] = [
     dataset: 'standard',
     coverage: ['color=series'],
     render: () => <AreaVariationChart areaProps={{ color: 'series' }} />,
+  },
+  {
+    id: 'dual-metric-axis',
+    title: 'Dual metric axis',
+    description: 'The last series uses the right axis; the other series stack on the left.',
+    dataset: 'standard',
+    coverage: ['dualMetricAxis=true', 'Axis.position=right', 'Legend.isToggleable=true'],
+    render: () => (
+      <AreaVariationChart
+        areaProps={{ dualMetricAxis: true }}
+        axes={() => [
+          ...timeAxes({ title: 'Primary series' }),
+          <Axis key="secondary" position="right" title="Last series" />,
+        ]}
+        legend={() => <Legend highlight isToggleable />}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+        <ChartPopover>{popoverContent}</ChartPopover>
+      </AreaVariationChart>
+    ),
+  },
+  {
+    id: 'anomalies',
+    title: 'Confidence range and anomalies',
+    description:
+      'Hover a series for its confidence band; hollow points mark anomalies. Hide series to show the last band automatically.',
+    dataset: 'standard',
+    coverage: ['metricRanges', 'staticPoint=isAnomaly', 'staticPointStyle=hollow', 'Legend.isToggleable=true'],
+    render: () => (
+      <AreaVariationChart
+        data={(data) =>
+          data.map((row, index) => ({
+            ...row,
+            baseline: 0,
+            expected: row.value == null ? null : row.value * 0.9,
+            lower: row.value == null ? null : row.value * 0.7,
+            upper: row.value == null ? null : row.value * 1.1,
+            isAnomaly: index % 4 === 0,
+          }))
+        }
+        areaProps={{
+          metricStart: 'baseline',
+          metricEnd: 'value',
+          metricRanges: [
+            {
+              metric: 'expected',
+              metricStart: 'lower',
+              metricEnd: 'upper',
+              displayOnHover: true,
+              scaleAxisToFit: true,
+              lineType: 'shortDash',
+            },
+          ],
+          staticPoint: 'isAnomaly',
+          staticPointStyle: 'hollow',
+        }}
+        legend={() => <Legend isToggleable />}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+      </AreaVariationChart>
+    ),
+  },
+  {
+    id: 'anomalies-stacked',
+    title: 'Stacked confidence range and anomalies',
+    description: 'Bands use each series value and sit on its stacked layer. Hide a lower series to see bands restack.',
+    dataset: 'standard',
+    coverage: ['metricRanges', 'staticPoint=isAnomaly', 'Legend.isToggleable=true'],
+    render: () => (
+      <AreaVariationChart
+        data={(data) =>
+          data.map((row, index) => ({
+            ...row,
+            expected: row.value == null ? null : row.value * 0.9,
+            lower: row.value == null ? null : row.value * 0.7,
+            upper: row.value == null ? null : row.value * 1.1,
+            isAnomaly: index % 4 === 0,
+          }))
+        }
+        areaProps={{
+          metricRanges: [
+            {
+              metric: 'expected',
+              metricStart: 'lower',
+              metricEnd: 'upper',
+              displayOnHover: true,
+              scaleAxisToFit: true,
+              lineType: 'shortDash',
+            },
+          ],
+          staticPoint: 'isAnomaly',
+          staticPointStyle: 'hollow',
+        }}
+        legend={() => <Legend isToggleable />}
+      >
+        <ChartInspect>{inspectContent}</ChartInspect>
+      </AreaVariationChart>
+    ),
   },
   {
     id: 'metric-previous',
@@ -263,6 +370,16 @@ const baseAreaVariations: Variation[] = [
     dataset: 'standard',
     coverage: ['order=order'],
     render: () => <AreaVariationChart areaProps={{ order: 'order' }} />,
+  },
+  {
+    id: 'stack-percent',
+    title: '100% stacked',
+    description: 'Each x value stacks to 100%, showing each series as a share of the total.',
+    dataset: 'standard',
+    coverage: ['stackMode=percent', 'Axis.numberFormat=.0%'],
+    render: () => (
+      <AreaVariationChart areaProps={{ stackMode: 'percent' }} axes={() => timeAxes({ numberFormat: '.0%' })} />
+    ),
   },
   {
     id: 'opacity-low',
@@ -438,6 +555,21 @@ const childVariations: Variation[] = [
     coverage: ['ChartInspect.children', 'ChartInspect.highlightBy=item', 'ChartInspect.targets=[item]'],
     render: () => (
       <AreaVariationChart>
+        <ChartInspect>{inspectContent}</ChartInspect>
+      </AreaVariationChart>
+    ),
+  },
+  {
+    id: 'inspect-boundaries',
+    title: 'Inspect at plot boundaries',
+    description: 'Hover either endpoint peak: the plot stays fixed and the hover point remains visible.',
+    dataset: 'single',
+    usesDashboardDataset: false,
+    coverage: ['ChartInspect.children'],
+    render: () => (
+      <AreaVariationChart
+        data={singleAreaData.slice(0, 3).map((datum, index) => ({ ...datum, value: index === 1 ? 50 : 100 }))}
+      >
         <ChartInspect>{inspectContent}</ChartInspect>
       </AreaVariationChart>
     ),
@@ -950,21 +1082,26 @@ export const AreaDashboard = (): ReactElement => (
 );
 
 const areaCoverage: PropCoverage<AreaProps> = {
-  children: ['inspect-default', 'popover-default', 'inspect-and-popover'],
+  children: ['inspect-default', 'inspect-boundaries', 'popover-default', 'inspect-and-popover'],
   color: ['defaults', 'stacked', 'color-custom-key', 'band-multi'],
   dimension: ['defaults', 'dimension-date-string', 'scale-linear', 'scale-point'],
+  dualMetricAxis: ['defaults', 'dual-metric-axis'],
   metric: ['defaults', 'metric-previous', 'two-areas', 'negative', 'gaps-stacked'],
   metricEnd: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
   metricStart: ['band-single', 'band-multi', 'band-with-line', 'gaps-band', 'inspect-band'],
+  metricRanges: ['anomalies', 'anomalies-stacked'],
   name: ['defaults', 'named-inspect', 'two-areas'],
   opacity: ['defaults', 'opacity-low', 'opacity-full', 'two-areas'],
   order: ['stack-order'],
   padding: ['padding-time', 'padding-point'],
   scaleType: ['defaults', 'scale-linear', 'scale-point', 'padding-point'],
+  stackMode: ['defaults', 'stack-percent'],
+  staticPoint: ['anomalies'],
+  staticPointStyle: ['anomalies'],
 };
 
 const chartInspectCoverage: PropCoverage<ChartInspectProps> = {
-  children: ['inspect-default', 'named-inspect', 'inspect-band', 'inspect-and-popover'],
+  children: ['inspect-default', 'inspect-boundaries', 'named-inspect', 'inspect-band', 'inspect-and-popover'],
   excludeDataKeys: ['inspect-exclude-keys'],
   highlightBy: ['inspect-default', 'inspect-highlight-series', 'inspect-highlight-dimension', 'inspect-highlight-keys'],
   targets: ['inspect-default', 'inspect-target-dimension-area'],
@@ -993,7 +1130,7 @@ const axisCoverage: SiblingCoverage<AxisProps> = {
   grid: ['axis-titles-format'],
   labelFormat: ['defaults', 'axis-granularity'],
   numberFormat: ['axis-titles-format', 'axis-currency', 'locale'],
-  position: ['defaults', 'axis-right'],
+  position: ['defaults', 'axis-right', 'dual-metric-axis'],
   range: ['axis-range'],
   tickCountLimit: ['axis-tick-limits'],
   ticks: ['axis-titles-format'],
@@ -1006,7 +1143,7 @@ const legendCoverage: SiblingCoverage<LegendProps> = {
   descriptions: ['legend-descriptions'],
   hiddenEntries: ['legend-hidden-entries'],
   highlight: ['legend-default'],
-  isToggleable: ['legend-toggleable'],
+  isToggleable: ['legend-toggleable', 'dual-metric-axis'],
   labelLimit: ['legend-labels'],
   legendLabels: ['legend-labels'],
   position: ['legend-default', 'legend-right-title'],
