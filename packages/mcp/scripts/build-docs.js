@@ -19,6 +19,9 @@ const __dirname = path.dirname(__filename);
 
 const DOCS_ROOT = path.resolve(__dirname, '../../docs/docs');
 const OUT_FILE = path.resolve(__dirname, '../dist/docs-data.json');
+const GUIDELINES_ROOT = path.resolve(__dirname, '../guidelines');
+const GUIDELINES_OUT_FILE = path.resolve(__dirname, '../dist/design-guidelines.json');
+const DESIGN_TOKENS_OUT_FILE = path.resolve(__dirname, '../dist/design-tokens.json');
 
 function extractDescription(content) {
   const body = content.replace(/^#\s+.+\n*/, '');
@@ -74,18 +77,18 @@ function walkDir(dir) {
   return results;
 }
 
-function buildDocsData() {
-  if (!fs.existsSync(DOCS_ROOT)) {
-    throw new Error(`Docs directory not found: ${DOCS_ROOT}`);
+function buildDocsData(root, transform = (content) => content) {
+  if (!fs.existsSync(root)) {
+    throw new Error(`Docs directory not found: ${root}`);
   }
 
-  const files = walkDir(DOCS_ROOT);
+  const files = walkDir(root);
   const docs = [];
 
   for (const file of files) {
-    const relPath = path.relative(DOCS_ROOT, file);
+    const relPath = path.relative(root, file);
     const id = relPath.replace(/\\/g, '/').replace(/\.(md|mdx)$/, '');
-    const content = fs.readFileSync(file, 'utf8');
+    const content = transform(fs.readFileSync(file, 'utf8'), relPath);
     const titleMatch = /^#\s+(.+)$/m.exec(content);
     const title = titleMatch ? titleMatch[1].trim() : path.basename(relPath, path.extname(relPath));
     const description = extractDescription(content);
@@ -98,15 +101,35 @@ function buildDocsData() {
   return docs;
 }
 
-function main() {
+async function main() {
   console.log(`Reading docs from: ${DOCS_ROOT}`);
-  const docs = buildDocsData();
+  const docs = buildDocsData(DOCS_ROOT);
 
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
   fs.writeFileSync(OUT_FILE, JSON.stringify(docs, null, 2) + '\n', 'utf8');
 
   console.log(`Wrote ${docs.length} docs to: ${path.relative(process.cwd(), OUT_FILE)}`);
+
+  // Fill token values into the guideline sources so readers get values, not token names.
+  const { S2_DESIGN_TOKENS, spectrum2Colors } = await import('@spectrum-charts/core-s2/tokens');
+  const { renderGuideline } = await import('../dist/src/renderGuideline.js');
+  const guidelines = buildDocsData(GUIDELINES_ROOT, (content, relPath) => {
+    try {
+      return renderGuideline(content, S2_DESIGN_TOKENS, spectrum2Colors);
+    } catch (error) {
+      throw new Error(`${relPath}: ${error.message}`);
+    }
+  });
+  fs.writeFileSync(GUIDELINES_OUT_FILE, JSON.stringify(guidelines, null, 2) + '\n', 'utf8');
+
+  console.log(`Wrote ${guidelines.length} design guidelines to: ${path.relative(process.cwd(), GUIDELINES_OUT_FILE)}`);
+
+  // Read core-s2 tokens at build time so the published server has no S2 runtime dependency.
+  const { DESIGN_TOKEN_CATEGORIES } = await import('../dist/src/designTokens.js');
+  fs.writeFileSync(DESIGN_TOKENS_OUT_FILE, JSON.stringify(DESIGN_TOKEN_CATEGORIES, null, 2) + '\n', 'utf8');
+
+  console.log(`Wrote ${DESIGN_TOKEN_CATEGORIES.length} design token categories to: ${path.relative(process.cwd(), DESIGN_TOKENS_OUT_FILE)}`);
 }
 
-main();
+await main();
 
