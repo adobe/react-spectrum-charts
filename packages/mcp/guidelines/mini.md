@@ -32,14 +32,14 @@ Container cards include:
 - **Direct labels**: series names or values at the line end or on or next to bars.
 - **Annotations**: reference/target lines with a "Target" label, a "Forecast" divider with a dotted projection, and an anomaly point marker.
 - **Donut center metric**: a big number with a label below it.
-- **Context badge** (insight cards): a pill with an icon and a category such as "Top opportunity", "Anomaly detected", "High potential", "Trending now", "At risk", "Target audience", "Boost performance", "Top performer", or "Underperformer", followed by body text.
-- **Affordances**: an expand icon in the card's top-right corner, or an "Open in Adobe Analytics" button below the card.
+- **Context badge** (insight cards): a pill with an icon and a short category label, followed by body text.
+- **Affordances**: an expand icon in the card's top-right corner, or a button below the card that opens the full analysis.
 
 ## Variants and options
 
 By **context**, ordered from least to most detail and density: Sparkline → Insights & suggestions / Tooltip / Rail cards → full analysis view (full visualization).
-- **Rail cards**: cards in a side rail (panel), usually supporting AI responses. Use light framing. Line charts may keep sparse axis labels to show the data range. Bars may need no axis at all. Omit legends where possible.
-- **Insights & suggestions**: embedded in insight cards on home or dashboards and paired with text. Use even less framing than rail cards and generally no legend. Use color or direct labels to emphasize the point, with one or two metrics or trends.
+- **Rail cards**: cards in a side rail (panel), usually supporting adjacent content. Use light framing. Line charts may keep sparse axis labels to show the data range. Bars may need no axis at all. Omit legends where possible.
+- **Insights & suggestions**: embedded in insight cards on overview pages or dashboards and paired with text. Use even less framing than rail cards and generally no legend. Use color or direct labels to emphasize the point, with one or two metrics or trends.
 - **Tooltip**: a mini visualization shown on hover or click over a main chart (for example, a line trend over a hovered bar, a bar breakdown at a hovered line point, or a donut breakdown over a hovered bar). Use minimal axes, **no legend**, and one secondary dataset, trend, or comparison.
 - **Sparkline**: the most minimal form. It has no axes, labels, titles, or interaction. It sits in tables or next to key metrics (big numbers), so always pair it with context. It can be a tiny line or area, bar, bullet, or donut.
   - The line sparkline has a horizontal reference line and a gradient area fill. The line and fill are colored by status (green, orange, red). See the line chart guidelines for sparkline details.
@@ -100,7 +100,7 @@ By **mark**:
 ## States and interaction
 
 - Keep interaction minimal and intentional, and don't obscure the data. A simple hover state, such as a vertical rule and point marker with the value labeled directly, is preferred over a full tooltip popover.
-- Link to fuller analysis through an expand icon or an "Open in Adobe Analytics" button.
+- Link to fuller analysis through an expand icon or a button that opens the full analysis.
 - Sparklines have **no hover states** and no interaction.
 - Tooltip-hosted minis appear when you hover or click on the main chart.
 

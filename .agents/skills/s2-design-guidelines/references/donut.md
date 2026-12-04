@@ -94,7 +94,7 @@
   - Content: swatch + name, then the bold % and value, then context lines (period, change vs. prior period).
 - **Hover on a legend item:** highlights the matching slice and gives the item a gray rounded background. Pair it with either lightweight direct labels or a tooltip.
 - **Hover in small multiples:** matching segments highlight across every donut in the trellis and the others fade. Each donut shows the hovered % at the top in the segment color.
-- **Selection:** clicking a segment shows its value, draws a dark outline around the segment and surfaces an action bar (e.g. "Save as audience", a note icon, a "…" menu). Outline and action bar styling: (no token yet).
+- **Selection:** clicking a segment shows its value, draws a dark outline around the segment and surfaces an action bar with any actions the app provides. Outline and action bar styling: (no token yet).
 - **Multi-select:** Shift-click adds segments. The combined value is shown (e.g. "Phone & Tablet 80.0%") along with the actions.
 - **Keyboard focus:** focus starts at the 12 o'clock segment and moves clockwise.
   - The focused segment gets a blue focus ring: (no token yet).
