@@ -226,6 +226,16 @@ labels, titles, and extra rows all shrink the plot. On small charts, keep labels
 the legend or leave little room for the plot
 ([#1010](https://github.com/adobe/react-spectrum-charts/issues/1010)).
 
+### Multiline chart legends
+
+Set `labelWrap={3}` to allow up to three lines in a chart-internal legend.
+`labelLimit` supplies the wrap width; long labels wrap by word and truncate at
+the line limit. Omitting `labelWrap` preserves the usual single-line labels.
+
+```tsx
+<Legend position="right" labelLimit={100} labelWrap={3} />
+```
+
 ## Shared standalone legends
 
 Supply `items` to render `Legend` **outside** `Chart`, for example to control several charts
