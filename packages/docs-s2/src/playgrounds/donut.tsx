@@ -299,6 +299,8 @@ const summaryControls: PlaygroundControl[] = [
   },
   { name: 'delta', type: 'select', options: ['none', '0.025', '-0.04'], defaultValue: 'none' },
   { name: 'hideValue', type: 'boolean', defaultValue: false },
+  { name: 'hideLabel', type: 'boolean', defaultValue: false },
+  { name: 'labelGap', type: 'select', options: ['0', '6', '12'], defaultValue: '0' },
   { group: 'Chart', name: 'locale', type: 'select', options: ['en-US', 'de-DE', 'fr-FR'], defaultValue: 'en-US' },
 ];
 
@@ -311,7 +313,7 @@ export const DonutSummaryPlayground = () => (
     previewSize={getDonutPreviewSize}
     controls={summaryControls}
     component="DonutSummary"
-    render={({ label, numberFormat, delta, hideValue, locale, valueText }) => (
+    render={({ label, numberFormat, delta, hideValue, hideLabel, labelGap, locale, valueText }) => (
       <Chart data={browserData} locale={locale as Locale | undefined}>
         <Donut metric="count" color="browser">
           <DonutSummary
@@ -320,6 +322,8 @@ export const DonutSummaryPlayground = () => (
             numberFormat={numberFormat as string | undefined}
             delta={optional(delta) ? Number(delta) : undefined}
             hideValue={hideValue as boolean | undefined}
+            hideLabel={typeof hideLabel === 'boolean' ? hideLabel : undefined}
+            labelGap={optional(labelGap) ? Number(labelGap) : undefined}
           />
         </Donut>
       </Chart>

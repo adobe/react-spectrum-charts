@@ -149,7 +149,7 @@ describe('externally formatted summary values in Vega', () => {
           markType: 'donut',
           name: 'fitted',
           segmentLabels: [{ percent: true, value: false }],
-          donutSummaries: [{ valueText: '888,888,888' }],
+          donutSummaries: [{ valueText: '888,888,888', label: 'Total', hideLabel: true }],
         },
       ],
     });
@@ -273,7 +273,7 @@ describe('getDonutSummarySignals()', () => {
       ...defaultDonutOptions,
       donutSummaries: [{ label: 'Visitors' }],
     });
-    expect(signals).toHaveLength(2);
+    expect(signals).toHaveLength(3);
     expect(signals[0]).toEqual({
       name: 'testName_summaryValueFontSize',
       update: `[${DONUT_SUMMARY_VALUE_FONT_SIZES.join(', ')}][testName_sizeTier]`,
@@ -282,6 +282,40 @@ describe('getDonutSummarySignals()', () => {
       name: 'testName_summaryLabelFontSize',
       update: `[${DONUT_SUMMARY_LABEL_FONT_SIZES.join(', ')}][testName_sizeTier]`,
     });
+  });
+
+  test('adds the requested caption gap and recenters the value when its label is hidden', async () => {
+    const options = { ...defaultDonutSummaryOptions, labelGap: 6 };
+    const distance = async (summary: DonutSummarySpecOptions) => {
+      const value = getSummaryValueEncode(summary);
+      const label = getSummaryLabelEncode({ ...summary, label: 'Visitors' });
+      return (await evaluateSummarySignal(label.update?.dy)) - (await evaluateSummarySignal(value.update?.dy));
+    };
+    expect((await distance(options)) - (await distance(defaultDonutSummaryOptions))).toBeCloseTo(6);
+    expect(await evaluateSummarySignal(getSummaryValueEncode({ ...options, hideLabel: true }).update?.dy)).toBe(0);
+    expect(() =>
+      getDonutSummarySignals({
+        ...defaultDonutOptions,
+        donutSummaries: [{ label: 'Visitors', labelGap: -1 }],
+      })
+    ).toThrow('finite nonnegative');
+  });
+
+  test.each([
+    { delta: 0.025, label: 'Visitors' },
+    { delta: 0.025 },
+    { delta: 0.025, hideValue: true, label: 'Visitors' },
+    { delta: 0.025, hideValue: true },
+  ])('should not reserve delta space below a semicircle: %o', (summary) => {
+    const signals = getDonutSummarySignals({
+      ...defaultDonutOptions,
+      variant: 'semicircle',
+      donutSummaries: [summary],
+    });
+    expect(signals.filter(({ name }) => name.endsWith('FontSize')).map(({ name }) => name)).toEqual([
+      'testName_summaryValueFontSize',
+      'testName_summaryLabelFontSize',
+    ]);
   });
 });
 
