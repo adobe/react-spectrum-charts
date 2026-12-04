@@ -31,7 +31,7 @@ import {
 
 import { getLineHoverDatum } from '../line/adaptiveHoverUtils.js';
 import { NumberFormat } from '../types/index.js';
-import { wrapLabelText } from './legendLayout.js';
+import { getLegendColumnLayout, getLegendColumnLayoutForPage, getLegendPages, wrapLabelText } from './legendLayout.js';
 import { legendSymbolShape } from './legendSymbolShape.js';
 import { getLabelWidth, truncateText } from './textMeasurement.js';
 
@@ -59,6 +59,9 @@ export const getExpressionFunctions = (
     formatHorizontalTimeAxisLabels: formatHorizontalTimeAxisLabels(),
     formatVerticalAxisTimeLabels: formatVerticalAxisTimeLabels(),
     getLabelWidth,
+    getLegendColumnLayout,
+    getLegendColumnLayoutForPage,
+    getLegendPages,
     getMaxLabelWidth,
     hoverAnimFraction,
     hoverDeemphasisOpacity,

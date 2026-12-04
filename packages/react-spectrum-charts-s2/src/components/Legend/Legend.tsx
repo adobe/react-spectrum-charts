@@ -32,6 +32,10 @@ const Legend: FC<LegendProps> = ({
   items,
   hiddenSeries,
   colorScheme = 'light',
+  preferredColumns,
+  maxRows,
+  labelWrap,
+  onPagesChange,
   renderContextMenu,
   dataTestId,
   labelLimit,
@@ -56,6 +60,10 @@ const Legend: FC<LegendProps> = ({
       hiddenSeries={hiddenSeries}
       hiddenEntries={hiddenEntries}
       colorScheme={colorScheme}
+      preferredColumns={preferredColumns}
+      maxRows={maxRows}
+      labelWrap={labelWrap}
+      onPagesChange={onPagesChange}
       position={position}
       align={align}
       labelLimit={labelLimit}

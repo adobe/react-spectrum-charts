@@ -11,13 +11,13 @@
  */
 import { ReactElement } from 'react';
 
-import { fireEvent, render as renderElement, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderElement, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { Provider } from '@react-spectrum/s2';
 import { ROUNDED_SQUARE_PATH } from '@spectrum-charts/core-s2/constants';
-import { spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
-import { legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
+import { ADOBE_CLEAN_FONT, spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
+import { expressionFunctions, legendSymbolShape } from '@spectrum-charts/vega-spec-builder-s2';
 
 import '../../test-utils/__mocks__/matchMedia.mock.js';
 import { Legend } from './Legend.js';
@@ -144,7 +144,223 @@ test('rejects duplicate identities and uncontrolled standalone toggling', () => 
   try {
     expect(() => render(<Legend items={[items[0], items[0]]} />)).toThrow('unique nonempty series names');
     expect(() => render(<Legend items={items} isToggleable />)).toThrow('Standalone legends are controlled');
+    expect(() => render(<Legend items={items} preferredColumns={[0]} />)).toThrow('positive integers');
   } finally {
     error.mockRestore();
   }
+});
+
+describe('measured standalone pagination', () => {
+  const originalObserver = globalThis.ResizeObserver;
+  const observers = new Map<Element, (width: number) => void>();
+  const entries = Array.from({ length: 25 }, (_, index) => ({
+    seriesName: String(index),
+    label: `Category ${index}`,
+    color: 'categorical-100',
+  }));
+  beforeEach(() => {
+    globalThis.ResizeObserver = class implements ResizeObserver {
+      private targets = new Set<Element>();
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.targets.add(target);
+        observers.set(target, (width) =>
+          this.callback(
+            [
+              {
+                target,
+                contentRect: { ...target.getBoundingClientRect(), width },
+                borderBoxSize: [],
+                contentBoxSize: [],
+                devicePixelContentBoxSize: [],
+              },
+            ],
+            this
+          )
+        );
+      }
+      unobserve(target: Element) {
+        this.targets.delete(target);
+        observers.delete(target);
+      }
+      disconnect() {
+        this.targets.forEach((target) => observers.delete(target));
+        this.targets.clear();
+      }
+    };
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = originalObserver;
+    observers.clear();
+    jest.useRealTimers();
+  });
+  const resize = (width: number) => act(() => observers.get(screen.getByTestId('measured'))?.(width));
+
+  test('remeasures after fonts load and disconnects resize observation on unmount', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fonts');
+    const fonts = Object.assign(new EventTarget(), { ready: Promise.resolve(), status: 'loaded' });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    const measure = jest.spyOn(expressionFunctions, 'getLabelWidth').mockReturnValue(5);
+    const onPagesChange = jest.fn();
+    try {
+      const { unmount } = render(
+        <Legend
+          items={entries}
+          preferredColumns={[5, 3]}
+          maxRows={2}
+          dataTestId="measured"
+          onPagesChange={onPagesChange}
+        />
+      );
+      resize(800);
+      await act(async () => {
+        await fonts.ready;
+      });
+      expect(onPagesChange.mock.lastCall[0]).toHaveLength(3);
+
+      measure.mockReturnValue(1000);
+      await act(() => {
+        fonts.dispatchEvent(new Event('loadingdone'));
+      });
+      expect(onPagesChange.mock.lastCall[0]).toHaveLength(5);
+      const calls = measure.mock.calls.length;
+      unmount();
+      expect(observers.size).toBe(0);
+      await act(() => {
+        fonts.dispatchEvent(new Event('loadingdone'));
+      });
+      expect(measure).toHaveBeenCalledTimes(calls);
+    } finally {
+      if (descriptor) Object.defineProperty(document, 'fonts', descriptor);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
+  test('reports font readiness failures instead of leaving a rejected promise unhandled', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(document, 'fonts');
+    const error = new Error('Font loading failed');
+    const fonts = Object.assign(new EventTarget(), { ready: Promise.reject(error), status: 'loaded' });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await act(() => {
+        render(<Legend items={entries} preferredColumns={[5, 3]} dataTestId="measured" />);
+      });
+      expect(consoleError).toHaveBeenCalledWith('Unable to refresh standalone legend font measurements.', error);
+    } finally {
+      if (descriptor) Object.defineProperty(document, 'fonts', descriptor);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
+  test('supports measured columns without pagination and leaves side legends unpaged', () => {
+    const onPagesChange = jest.fn();
+    const { rerender } = render(
+      <Legend items={entries} preferredColumns={[5, 3]} dataTestId="measured" onPagesChange={onPagesChange} />
+    );
+    resize(800);
+    expect(screen.getAllByRole('listitem')).toHaveLength(entries.length);
+    expect(onPagesChange).not.toHaveBeenCalled();
+    rerender(
+      <Legend
+        items={entries}
+        preferredColumns={[5, 3]}
+        maxRows={2}
+        position="left"
+        dataTestId="measured"
+        onPagesChange={onPagesChange}
+      />
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(entries.length);
+    expect(screen.getByTestId('measured')).toHaveStyle({ display: 'flex', flexDirection: 'column' });
+    expect(onPagesChange).not.toHaveBeenCalled();
+  });
+
+  test.each([true, false])(
+    'uses measured typography and only planned line breaks when interactive=%s',
+    (interactive) => {
+      const dates = ['Nov 5, 2026', 'Nov 17, 2026', 'Nov 16, 2026'].map((label, index) => ({
+        seriesName: String(index),
+        label,
+        color: 'categorical-100',
+      }));
+      render(
+        <Legend
+          items={dates}
+          preferredColumns={[5, 3]}
+          maxRows={2}
+          labelWrap={3}
+          dataTestId="measured"
+          onClick={interactive ? jest.fn() : undefined}
+        />
+      );
+      resize(1680);
+      for (const { label } of dates) {
+        expect(screen.getByText(label)).toHaveStyle({ fontFamily: ADOBE_CLEAN_FONT, whiteSpace: 'pre' });
+        if (interactive) expect(screen.getByRole('button', { name: label })).toHaveStyle({ columnGap: '0' });
+      }
+    }
+  );
+
+  test('reports native pages, caps rows, and pages separately from controlled visibility', async () => {
+    const onPagesChange = jest.fn(),
+      onClick = jest.fn();
+    const props = {
+      items: entries,
+      preferredColumns: [5, 3],
+      maxRows: 2,
+      labelWrap: 3,
+      dataTestId: 'measured',
+      onPagesChange,
+      onClick,
+    };
+    const { rerender } = render(<Legend {...props} hiddenSeries={['12']} />);
+    resize(800);
+    resize(800);
+    expect(onPagesChange).toHaveBeenLastCalledWith([
+      { columns: 5, start: 0, end: 9 },
+      { columns: 5, start: 10, end: 19 },
+      { columns: 5, start: 20, end: 24 },
+    ]);
+    expect(screen.getAllByRole('listitem')).toHaveLength(10);
+    rerender(
+      <Legend
+        {...props}
+        hiddenSeries={['12']}
+        hiddenEntries={entries.filter((_, index) => index < 10 || index > 19).map((item) => item.seriesName)}
+      />
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(10);
+    const hidden = screen.getByRole('button', { name: 'Category 12' });
+    expect(hidden).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(hidden);
+    expect(onClick).toHaveBeenLastCalledWith('12');
+    expect(onPagesChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('settles resize bursts for 150ms and does not report unchanged page plans', () => {
+    jest.useFakeTimers();
+    const onPagesChange = jest.fn();
+    render(
+      <Legend
+        items={entries}
+        preferredColumns={[5, 3]}
+        maxRows={2}
+        labelWrap={3}
+        dataTestId="measured"
+        onPagesChange={onPagesChange}
+      />
+    );
+    resize(800);
+    resize(200);
+    resize(600);
+    act(() => jest.advanceTimersByTime(150));
+    expect(onPagesChange).toHaveBeenCalledTimes(1);
+    resize(200);
+    act(() => jest.advanceTimersByTime(149));
+    expect(onPagesChange).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(1));
+    expect(onPagesChange).toHaveBeenCalledTimes(2);
+    expect(onPagesChange.mock.lastCall[0]).toHaveLength(5);
+  });
 });

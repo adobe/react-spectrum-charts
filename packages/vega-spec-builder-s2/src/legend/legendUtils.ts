@@ -14,6 +14,7 @@ import {
   BaseValueRef,
   Color,
   ColorValueRef,
+  Data,
   FilterTransform,
   GuideEncodeEntry,
   LegendEncode,
@@ -91,6 +92,21 @@ export const getMaxLabelWidthExpr = (name: string, labelLimit?: number): string 
   return `min(${maxWidthExpr}, ${effectiveLabelLimit})`;
 };
 
+export const getDisplayLabelExpr = (name: string): string =>
+  `indexof(pluck(${name}_labels, 'seriesName'), datum.${name}Entries) > -1 ? ${name}_labels[indexof(pluck(${name}_labels, 'seriesName'), datum.${name}Entries)].label : datum.${name}Entries`;
+
+/** Measures either the visible page or the full, unfiltered legend. */
+export const getLabelWidthsData = (name: string, all = false): Data => ({
+  name: `${name}_${all ? 'pagesLabelWidths' : 'labelWidths'}`,
+  source: `${name}Aggregate${all ? 'All' : ''}`,
+  transform: [
+    { type: 'formula', as: 'entryKey', expr: `datum.${name}Entries` },
+    { type: 'formula', as: 'displayLabel', expr: getDisplayLabelExpr(name) },
+    { type: 'formula', as: 'labelWidth', expr: "getLabelWidth(datum.displayLabel, 'normal', 14)" },
+    { type: 'window', ops: ['row_number'], as: ['legendIndex'] },
+  ],
+});
+
 /**
  * Gets the filter transform for hidden entries
  * @param hiddenEntries
@@ -128,12 +144,22 @@ export const getEncodings = (facets: Facet[], legendOptions: LegendSpecOptions, 
   ]);
 };
 
-const getLegendLabelsEncodings = ({ name, legendLabels, labelLimit, labelWrap }: LegendSpecOptions): LegendEncode => {
+const getLegendLabelsEncodings = ({
+  name,
+  legendLabels,
+  labelLimit,
+  labelWrap,
+  preferredColumns,
+  position,
+}: LegendSpecOptions): LegendEncode => {
   if (labelWrap && labelWrap > 1) {
     const resolvedLabel = legendLabels
       ? `indexof(pluck(${name}_labels, 'seriesName'), datum.value) > -1 ? ${name}_labels[indexof(pluck(${name}_labels, 'seriesName'), datum.value)].label : datum.value`
       : 'datum.value';
-    const wrapWidth = `${labelLimit ?? DEFAULT_LEGEND_LABEL_LIMIT}`;
+    const wrapWidth =
+      preferredColumns?.length && ['top', 'bottom'].includes(position)
+        ? `${name}_columnLayout.wrapWidth`
+        : `${labelLimit ?? DEFAULT_LEGEND_LABEL_LIMIT}`;
     const lines = `wrapLabelText(${resolvedLabel}, ${wrapWidth}, ${labelWrap})`;
     return {
       labels: {
