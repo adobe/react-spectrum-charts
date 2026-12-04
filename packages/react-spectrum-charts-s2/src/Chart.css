@@ -101,6 +101,66 @@ this removes transitions in the vega tooltip
   grid-column: 1 / -1;
   font-weight: 800;
 }
+/* Let a wrapped series list widen the tooltip past its default max-width. */
+#vg-tooltip-element.vg-tooltip:has(.rsc-line-series-list) {
+  max-width: min(720px, calc(100vw - 24px));
+}
+.rsc-line-series-list-header {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.rsc-line-series-list-rows {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, max-content);
+  column-gap: 24px;
+  row-gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rsc-line-series-list-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  min-width: 0;
+}
+.rsc-line-series-list-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.rsc-line-series-list-name {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #505050;
+}
+.spectrum--dark .rsc-line-series-list-name,
+#vg-tooltip-element.vg-tooltip.dark-theme .rsc-line-series-list-name {
+  color: #afafaf;
+}
+.rsc-line-series-list-value {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+/* Dim the other series so the hovered or clicked one stands out. */
+.rsc-line-series-list-rows.has-hovered-row .rsc-line-series-list-row:not(.is-hovered) {
+  opacity: 0.5;
+}
+.rsc-line-series-list-row.is-hovered .rsc-line-series-list-name,
+.rsc-line-series-list-row.is-hovered .rsc-line-series-list-value {
+  color: inherit;
+  font-weight: 700;
+}
+/* A popover keeps the whole list reachable by scrolling. */
+.rsc-popover-content .rsc-line-series-list-rows {
+  max-height: 360px;
+  overflow-y: auto;
+}
 /* Collapse the S2 Dialog's default min-height so the action bar fits its content tightly.
    S2 component styles are in @layer, so un-layered rules here take precedence without !important. */
 .rsc-action-bar {

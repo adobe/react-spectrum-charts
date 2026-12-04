@@ -418,7 +418,8 @@ export const getPointsForVoronoi = (
  */
 export const getVoronoiPath = (
   markOptions: AreaSpecOptions | LineMarkOptions | ScatterSpecOptions,
-  dataSource: string
+  dataSource: string,
+  dimensionOnly = false
 ): PathMark => {
   const { chartPopovers, chartInspects, name: markName } = markOptions;
   const chartActionBars = 'chartActionBars' in markOptions ? markOptions.chartActionBars : undefined;
@@ -443,7 +444,7 @@ export const getVoronoiPath = (
       {
         type: 'voronoi',
         x: `datum.x`,
-        y: `datum.y`,
+        y: dimensionOnly ? { expr: '0' } : 'datum.y',
         // on initial render, width/height could be 0 which causes problems
         size: [{ signal: 'max(width, 1)' }, { signal: 'max(height, 1)' }],
       },

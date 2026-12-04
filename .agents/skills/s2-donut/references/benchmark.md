@@ -5,10 +5,10 @@ Tokens referenced below are defined in [`tokens.md`](tokens.md) — this file co
 - `Benchmark=True` variant property
 - **This reuses S2's `reference-line` feature** (see [`chart-features`](../../chart-features/SKILL.md) and `packages/vega-spec-builder-s2/src/axis/axisReferenceLineUtils.ts`) — don't re-derive its geometry/rotation/path-origin handling from scratch; follow that existing implementation. Only two things differ from a standard reference line:
   1. **Only one cap is drawn** (a standard reference line can have a cap at each end; the benchmark mark uses just one, at the outer end — no cap at the inner end)
-  2. **The cap is smaller than any of `ReferenceLine`'s standard XS–L size tiers**: `10×10` (`Polygon 1`), using `referenceLineCaretPath` from [`s2-design-tokens`](../../s2-design-tokens/SKILL.md) SVG Paths rather than a new shape
+  2. **The cap is smaller than any of `ReferenceLine`'s standard XS–L size tiers**: `10×10` (`Polygon 1`), using a reference line caret path (`startCapPaths`/`endCapPaths` in the Reference Line section of [`s2-design-tokens`](../../s2-design-tokens/SKILL.md)) rather than a new shape
 - Line (`Line 154`, 14–21px tall) and cap both filled `chart.donut.color.text-primary` (#292929). Stroke width `2px`, `stroke-linecap: round` — rounded, unlike the slices (see [`regular.md`](regular.md)), which are never rounded
 - **Don't scale the cap via a squared "size"/"footprint area" parameter.** Its dimension is `10`, not `100`. Some rendering APIs size marks by area rather than by linear dimension, which renders the wrong scale if `10×10` gets naively squared into an area value of `100` — draw the raw path at its authored linear scale instead
-- Cap-to-line gap: `1px` (`spacing.referenceLine.capRuleGap` in [`s2-design-tokens`](../../s2-design-tokens/SKILL.md)), same as a standard reference line
+- Cap-to-line gap: `1px` (`capRuleGap` in the Reference Line section of [`s2-design-tokens`](../../s2-design-tokens/SKILL.md)), same as a standard reference line
 - Geometry: the line's inner endpoint sits at the ring's inner-edge radius (crossing the full slice band), extending outward past the outer radius. The cap sits at the outer end — always outside the ring, never inside it
 - Sentiment: `Semantic=Positive/Negative` variant property → `chart.donut.color.sentiment-positive` / `-negative`, applied **only** when `Benchmark=True`
 - Legend shown in center hole (co-located with Metric total/label, not a separate swatch legend)

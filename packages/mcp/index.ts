@@ -18,9 +18,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
-import { DESIGN_TOKEN_CATEGORIES, getDesignTokenCategory } from './src/designTokens.js';
 import { CHART_FEATURE_CATALOG, getChartFeatureById } from './src/featureCatalog.js';
-import { DocEntry, errorToString, getDocById } from './src/utils.js';
+import { DesignTokenCategory, DocEntry, errorToString, getDesignTokenCategory, getDocById } from './src/utils.js';
 
 const VERSION = '0.1.0';
 
@@ -29,16 +28,18 @@ const VERSION = '0.1.0';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function loadDocsData(): DocEntry[] {
-  const dataPath = path.resolve(__dirname, 'docs-data.json');
+function loadBundledData<T>(fileName: string): T {
+  const dataPath = path.resolve(__dirname, fileName);
   if (!fs.existsSync(dataPath)) {
-    throw new Error(`Bundled docs data not found at ${dataPath}. Run 'yarn build' first.`);
+    throw new Error(`Bundled data not found at ${dataPath}. Run 'yarn build' first.`);
   }
   const raw = fs.readFileSync(dataPath, 'utf8');
-  return JSON.parse(raw) as DocEntry[];
+  return JSON.parse(raw) as T;
 }
 
-const DOCS_INDEX: DocEntry[] = loadDocsData();
+const DOCS_INDEX = loadBundledData<DocEntry[]>('docs-data.json');
+const GUIDELINES_INDEX = loadBundledData<DocEntry[]>('design-guidelines.json');
+const DESIGN_TOKEN_CATEGORIES = loadBundledData<DesignTokenCategory[]>('design-tokens.json');
 
 // --- CLI / MCP server bootstrap ---
 
@@ -54,6 +55,8 @@ if (arg === '--help' || arg === '-h' || arg === 'help') {
       '  read_rsc_doc          Get full page content by ID\n' +
       '  list_design_tokens    List Spectrum 2 design token categories\n' +
       '  read_design_tokens    Get all tokens for a design token category\n' +
+      '  list_design_guidelines List Spectrum 2 chart design guideline pages\n' +
+      '  read_design_guideline  Get the design guidelines for a chart or component\n' +
       '  list_chart_features   List engine-agnostic RSC chart features\n' +
       '  read_chart_feature    Get full detail for a chart feature by id\n'
   );
@@ -68,6 +71,7 @@ if (arg === '--version' || arg === '-v') {
 try {
   console.error(`React Spectrum Charts MCP Server v${VERSION}`);
   console.error(`Loaded ${DOCS_INDEX.length} documentation pages`);
+  console.error(`Loaded ${GUIDELINES_INDEX.length} design guideline pages`);
 
   const server = new McpServer({
     name: 'react-spectrum-charts-docs',
@@ -82,7 +86,7 @@ try {
       description: 'Lists all React Spectrum Charts documentation pages with their IDs and titles.',
       inputSchema: z.object({}),
     },
-    async () => {
+    () => {
       const results = DOCS_INDEX.map((doc) => ({
         id: doc.id,
         title: doc.title,
@@ -109,7 +113,7 @@ try {
         id: z.string().describe('Document ID from list_rsc_docs (e.g., "api/Chart", "guides/chart-basics")'),
       }),
     },
-    async ({ id }: { id: string }) => {
+    ({ id }: { id: string }) => {
       const doc = getDocById(DOCS_INDEX, id);
       return {
         content: [
@@ -128,10 +132,10 @@ try {
     {
       title: 'List Design Tokens',
       description:
-        'Lists Spectrum 2 design token categories (colors, typography, spacing) available via read_design_tokens.',
+        'Lists Spectrum 2 design token categories (foundation, colors, axis, legend, donut, motion, and more) available via read_design_tokens.',
       inputSchema: z.object({}),
     },
-    async () => {
+    () => {
       const results = DESIGN_TOKEN_CATEGORIES.map((category) => ({
         id: category.id,
         title: category.title,
@@ -157,16 +161,67 @@ try {
       description:
         'Returns the full set of Spectrum 2 design tokens (values, not just names) for a given category.',
       inputSchema: z.object({
-        id: z.string().describe('Category ID from list_design_tokens (e.g., "colors", "typography", "spacing")'),
+        id: z.string().describe('Category ID from list_design_tokens (e.g., "foundation", "colors", "axis")'),
       }),
     },
-    async ({ id }: { id: string }) => {
-      const category = getDesignTokenCategory(id);
+    ({ id }: { id: string }) => {
+      const category = getDesignTokenCategory(DESIGN_TOKEN_CATEGORIES, id);
       return {
         content: [
           {
             type: 'text' as const,
             text: JSON.stringify(category.tokens, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // List design guidelines tool
+  server.registerTool(
+    'list_design_guidelines',
+    {
+      title: 'List Design Guidelines',
+      description:
+        'Lists Spectrum 2 chart design guideline pages (usage, anatomy, sizing, color, states, labels, accessibility, with exact token values) available via read_design_guideline.',
+      inputSchema: z.object({}),
+    },
+    () => {
+      const results = GUIDELINES_INDEX.map((doc) => ({
+        id: doc.id,
+        title: doc.title,
+        description: doc.description,
+      }));
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(results, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // Read design guideline tool
+  server.registerTool(
+    'read_design_guideline',
+    {
+      title: 'Read Design Guideline',
+      description:
+        'Returns the Spectrum 2 design guidelines for a chart or component as markdown, with style values filled in from the design tokens.',
+      inputSchema: z.object({
+        id: z.string().describe('Guideline ID from list_design_guidelines (e.g., "line", "axis", "legend")'),
+      }),
+    },
+    ({ id }: { id: string }) => {
+      const doc = getDocById(GUIDELINES_INDEX, id);
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: doc.content,
           },
         ],
       };
@@ -183,7 +238,7 @@ try {
         'features), with id, name, category, and which other features it applies to.',
       inputSchema: z.object({}),
     },
-    async () => {
+    () => {
       const results = CHART_FEATURE_CATALOG.map((feature) => ({
         id: feature.id,
         name: feature.name,
@@ -214,7 +269,7 @@ try {
         id: z.string().describe('Feature ID from list_chart_features (e.g., "line", "trendline", "legend")'),
       }),
     },
-    async ({ id }: { id: string }) => {
+    ({ id }: { id: string }) => {
       const feature = getChartFeatureById(id);
       return {
         content: [

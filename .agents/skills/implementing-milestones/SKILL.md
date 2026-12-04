@@ -61,18 +61,20 @@ on each other.
 Follow the matched `implement-*` skill's own Step 0: read the issue and any RFC section it
 implements, and treat them as the requirements instead of rediscovering them.
 
-### 3c. Check the chart type's S2 design-token skill *before* Figma-measuring or guessing any value
+### 3c. Check the S2 tokens and design guidelines *before* Figma-measuring or guessing any value
 
-Look for `.agents/skills/s2-<chartType>/references/tokens.md` (e.g.
-`.agents/skills/s2-donut/references/tokens.md`). If it exists, it is the authoritative
-source for every color/size/typography/spacing token this chart type uses — read it before
-opening Figma or inventing a plausible-looking value. If the RFC or issue quotes values,
-re-verify them against the skill file rather than trusting they were transcribed correctly,
-especially any value marked "derived" (computed, not individually measured).
+Values come from `@spectrum-charts/core-s2/tokens` (`packages/core-s2/src/tokens/designTokens.ts`),
+the source S2 charts render with; the generated `s2-design-tokens` skill lists them all. Rules
+(limits, states, label placement) come from the `s2-design-guidelines` skill, which has one
+reference per chart and component. For donut, the `s2-donut` skill's `references/tokens.md` adds
+Figma token names and per-tier values. Read these before opening Figma or inventing a
+plausible-looking value. If the RFC or issue quotes values, re-verify them against these sources
+rather than trusting they were transcribed correctly, especially any value marked "derived"
+(computed, not individually measured).
 
-If no such skill file exists yet for this chart type, that's a signal to build one (via
-whatever Figma-token-gathering process produced the Donut one) before writing issues that
-depend on precise values, rather than guessing per issue.
+The guideline pages hold no values. If the design and the code disagree, the token is what ships;
+confirm any change with design first. A new value goes into `designTokens.ts` (then
+`yarn skills:update-s2-design-tokens`), not inline in a builder.
 
 ### 3d. Check what already exists in S1 before building new logic
 

@@ -13,6 +13,7 @@ import { FC, useMemo, type ReactElement, type ReactNode } from 'react';
 
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { View } from 'vega';
 import { Position, Options as VegaTooltipOptions } from 'vega-tooltip';
 
 function renderToHtml(element: ReactElement): string {
@@ -31,6 +32,7 @@ import { ColorScheme, Datum, LegendDescription, TooltipAnchor, TooltipPlacement 
 
 import { useChartContext } from '../context/RscChartContext.js';
 import { DefaultDonutContent, DonutDialogContent, getDonutSwatchColor } from '../components/Donut/DonutDialogContent.js';
+import { LineSeriesList, getLineSeriesRows } from '../components/Line/LineSeriesList.js';
 import { ChartChildElement, RscChartProps } from '../types/index.js';
 import { debugLog } from '../utils/index.js';
 import useChartInspects, { type InspectDetail } from './useChartInspects.js';
@@ -91,20 +93,34 @@ const getDimensionAreaInspectMarkup = (
 };
 
 /**
- * Gets the inspect content, using the default donut content when the consumer does not provide children.
+ * Gets the inspect content, using the default donut or line content when the consumer does not provide children.
  * @param inspect
  * @param value
  * @param getColor
  * @param locale
+ * @param view
+ * @param colorScheme
  * @returns ReactNode
  */
 const getInspectContent = (
   inspect: InspectDetail,
   value: Datum,
   getColor: (content: DefaultDonutContent, datum: Datum) => string | undefined,
-  locale: RscChartProps['locale']
+  locale: RscChartProps['locale'],
+  view: View | undefined,
+  colorScheme: ColorScheme
 ): ReactNode => {
-  const { defaultDonutContent } = inspect;
+  const { defaultDonutContent, defaultLineContent } = inspect;
+  if (defaultLineContent) {
+    return (
+      <LineSeriesList
+        content={defaultLineContent}
+        datum={value}
+        locale={locale}
+        rows={getLineSeriesRows(view, defaultLineContent, value, colorScheme)}
+      />
+    );
+  }
   if (defaultDonutContent) {
     const { colorKey, metricKey, percentKey } = defaultDonutContent;
     return (
@@ -145,7 +161,7 @@ const useChartInspectInteractions = (
 
         // get the correct inspect to render based on the hovered item
         const inspect = inspects.find((t) => t.name === value[COMPONENT_NAME]);
-        if ((inspect?.callback || inspect?.defaultDonutContent) && !('index' in value)) {
+        if ((inspect?.callback || inspect?.defaultDonutContent || inspect?.defaultLineContent) && !('index' in value)) {
           if (controlledHoveredIdSignal.current) {
             chartView.current?.signal(controlledHoveredIdSignal.current.name, value?.[idKey] ?? null);
           }
@@ -164,7 +180,9 @@ const useChartInspectInteractions = (
             inspect,
             value,
             (content, datum) => getDonutSwatchColor(chartView.current, content, datum, idKey, colorScheme),
-            locale
+            locale,
+            chartView.current,
+            colorScheme
           );
           return renderToHtml(
             <div className="rsc-tooltip" data-testid="rsc-tooltip">

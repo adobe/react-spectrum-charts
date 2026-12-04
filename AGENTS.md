@@ -441,7 +441,7 @@ Skills live in `.agents/skills/<name>/SKILL.md` and follow the [Agent Skills spe
 - One skill per topic. Put related detail in that skill's `references/` folder rather than splitting it into many small skills (see `s2-donut`). Skill folders sit directly under `.agents/skills/`; agents don't discover nested ones.
 - Keep `SKILL.md` under 500 lines; put long reference material in the skill's `references/` folder, linked one level deep.
 - Use only agent-agnostic syntax: no tool-specific argument placeholders, shell injection, or slash-command references.
-- `chart-features` and `s2-design-tokens` are generated; edit their source and run `yarn skills:update-chart-features` / `yarn skills:update-s2-design-tokens` instead.
+- `chart-features` and `s2-design-tokens` are generated; edit their source and run `yarn skills:update-chart-features` / `yarn skills:update-s2-design-tokens` instead. `s2-design-tokens` is generated from `packages/core-s2/src/tokens/designTokens.ts`, and `yarn verify` fails while it is stale.
 
 ---
 

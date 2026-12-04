@@ -11,6 +11,7 @@
  */
 import {
   CSSProperties,
+  ReactNode,
   Ref,
   RefObject,
   useCallback,
@@ -38,6 +39,7 @@ import { ChartHandle, Datum, Orientation, SimpleData, SymbolSize, getChartConfig
 import './Chart.css';
 import { VegaChart } from './VegaChart.js';
 import { DonutDialogContent, getDonutSwatchColor } from './components/Donut/DonutDialogContent.js';
+import { LineSeriesList, getLineSeriesRows } from './components/Line/LineSeriesList.js';
 import { Axis } from './components/Axis/index.js';
 import { ChartActionBarDialog } from './lab/components/ChartActionBar/ChartActionBarDialog.js';
 import { ChartInspect } from './components/ChartInspect/index.js';
@@ -416,6 +418,51 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
 };
 RscChart.displayName = 'RscChart';
 
+/**
+ * Gets the built-in content for a Line or Donut popover without children.
+ * @param options
+ * @returns ReactNode
+ */
+const getDefaultPopoverContent = ({
+  activeDatum,
+  colorScheme,
+  idKey,
+  locale,
+  popover,
+  view,
+}: {
+  activeDatum: Datum | null;
+  colorScheme: ChartDialogProps['colorScheme'];
+  idKey: string;
+  locale: ChartDialogProps['locale'];
+  popover: PopoverDetail;
+  view: VegaView | undefined;
+}): ReactNode => {
+  const { defaultDonutContent, defaultLineContent } = popover;
+  if (!activeDatum) return undefined;
+  if (defaultLineContent) {
+    return (
+      <LineSeriesList
+        content={defaultLineContent}
+        datum={activeDatum}
+        locale={locale}
+        rows={getLineSeriesRows(view, defaultLineContent, activeDatum, colorScheme)}
+      />
+    );
+  }
+  if (!defaultDonutContent) return undefined;
+  return (
+    <DonutDialogContent
+      colorKey={defaultDonutContent.colorKey}
+      metricKey={defaultDonutContent.metricKey}
+      percentKey={defaultDonutContent.percentKey}
+      datum={activeDatum}
+      color={getDonutSwatchColor(view, defaultDonutContent, activeDatum, idKey, colorScheme)}
+      locale={locale}
+    />
+  );
+};
+
 const ChartDialog = ({
   popover,
   setIsPopoverOpen,
@@ -500,20 +547,9 @@ const ChartDialog = ({
 
   const close = useCallback(() => handleOpenChange(false), [handleOpenChange]);
   const activeDatum = renderDatum?.[COMPONENT_NAME] === name ? renderDatum : null;
-  const { defaultDonutContent } = popover;
   const content =
-    activeDatum && defaultDonutContent ? (
-      <DonutDialogContent
-        colorKey={defaultDonutContent.colorKey}
-        metricKey={defaultDonutContent.metricKey}
-        percentKey={defaultDonutContent.percentKey}
-        datum={activeDatum}
-        color={getDonutSwatchColor(chartView.current, defaultDonutContent, activeDatum, idKey, colorScheme)}
-        locale={locale}
-      />
-    ) : (
-      activeDatum && children?.(activeDatum, close)
-    );
+    getDefaultPopoverContent({ activeDatum, colorScheme, idKey, locale, popover, view: chartView.current }) ??
+    (activeDatum && children?.(activeDatum, close));
 
   useEffect(() => {
     if (!isOpen) return undefined;

@@ -79,10 +79,11 @@ everything a mark passes.
 
 ### Default content
 
-Only [Donut](./donut.mdx#chartinspect-and-chartpopover) has default content: without children,
-its inspect and popover show the segment's color, name, share of the total, and value. On other
-marks, an inspect or popover without children shows nothing, although the mark still responds to
-the pointer.
+[Donut](./donut.mdx#chartinspect-and-chartpopover) and [Line](./line.mdx#series-values) have
+default content. Without children, a Donut inspect or popover shows the segment's color, name,
+share of the total, and value. A Line inspect or popover lists every visible series at the hovered
+or clicked x value, ranked by value. On other marks, an inspect or popover without children shows
+nothing, although the mark still responds to the pointer.
 
 On `Line`, adding `ChartInspect` turns off the line's built-in hover label, which shows the hovered
 value on the axis.
