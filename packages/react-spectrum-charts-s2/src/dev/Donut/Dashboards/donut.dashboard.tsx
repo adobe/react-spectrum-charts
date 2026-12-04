@@ -285,6 +285,26 @@ const baseDonutVariations: Variation[] = [
   },
 
   {
+    id: 'compact-value-labels',
+    title: 'Compact formatted values',
+    description: 'Reserves complete supplied numeric labels with larger, stronger primary text.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['SegmentLabel.labelKey', 'SegmentLabel.fontSize', 'SegmentLabel.fontWeight'],
+    render: () => (
+      <DonutVariationChart
+        data={Array.from({ length: 5 }, (_, index) => ({
+          series: String(index),
+          value: 20,
+          formattedValue: '20,000,000',
+        }))}
+        chartProps={{ width: 350, height: 274 }}
+      >
+        <SegmentLabel labelKey="formattedValue" value={false} percent={false} fontSize={12} fontWeight={600} />
+      </DonutVariationChart>
+    ),
+  },
+  {
     id: 'summary-fitted-value',
     title: 'Fitted summary value',
     description: 'Shrinks a long supplied total before truncating, with a readable 12px minimum.',
@@ -856,6 +876,8 @@ const donutSummaryCoverage: PropCoverage<DonutSummaryProps> = {
 };
 
 const segmentLabelCoverage: PropCoverage<SegmentLabelProps> = {
+  fontSize: ['compact-value-labels'],
+  fontWeight: ['compact-value-labels'],
   labelKey: ['segment-label-key'],
   labelMode: ['segment-label-modes', 'hidden-deemphasized-labels'],
   percent: ['segment-label-percent'],
