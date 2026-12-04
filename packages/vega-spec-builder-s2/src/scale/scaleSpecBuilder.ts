@@ -10,9 +10,15 @@
  * governing permissions and limitations under the License.
  */
 import { produce } from 'immer';
-import { OrdinalScale, Scale, ScaleData, ScaleMultiFieldsRef, SignalRef } from 'vega';
+import { OrdinalScale, Scale, ScaleData, ScaleDataRef, ScaleMultiFieldsRef, SignalRef } from 'vega';
 
-import { DISCRETE_PADDING, FILTERED_TABLE, LINEAR_PADDING, PADDING_RATIO, TABLE } from '@spectrum-charts/core-s2/constants';
+import {
+  DISCRETE_PADDING,
+  FILTERED_TABLE,
+  LINEAR_PADDING,
+  PADDING_RATIO,
+  TABLE,
+} from '@spectrum-charts/core-s2/constants';
 import { toCamelCase } from '@spectrum-charts/core-s2/utils';
 
 import { getDimensionField } from '../specUtils.js';
@@ -65,22 +71,50 @@ export const getScaleIndexByName = (scales: Scale[], name: string, type?: Suppor
   return index;
 };
 
-export const addDomainFields = produce<Scale, [string[]]>((scale, values) => {
-  values.forEach((value) => {
-    if (isScaleMultiFieldsRef(scale.domain)) {
-      // if a fields already exist but not this value field, push the value field onto it
-      if (!scale.domain.fields.includes(value)) {
-        scale.domain.fields.push(value);
+export const addDomainFields = produce<Scale, [string[], string?]>((scale, values, domainDataKey) => {
+  const { domain } = scale;
+  const data = domainDataKey ?? (isScaleMultiFieldsRef(domain) ? domain.data : TABLE);
+  if (isScaleMultiFieldsRef(domain) && (domain.data === data || domain.fields.length === 0)) {
+    scale.domain = { ...domain, data, fields: [...new Set([...domain.fields, ...values])] };
+  } else if (domain && !Array.isArray(domain) && !('signal' in domain)) {
+    const fields = 'data' in domain ? getDomainDataFields(domain) : [...domain.fields];
+    for (const field of values) {
+      if (!fields.some((ref) => !Array.isArray(ref) && 'data' in ref && ref.data === data && ref.field === field)) {
+        fields.push({ data, field });
       }
-    } else {
-      // if there isn't a domain yet, set it up
-      scale.domain = {
-        data: TABLE,
-        fields: [value],
-      };
     }
-  });
-  return scale;
+    scale.domain = { fields };
+  } else if (values.length) {
+    scale.domain = { data, fields: [...new Set(values)] };
+  }
+});
+
+/** Gets the data references in a scale domain. */
+const getDomainDataFields = (domain: ScaleData): ScaleDataRef[] => {
+  if ('data' in domain) {
+    const fields = 'fields' in domain ? domain.fields : [domain.field];
+    return fields.map((field) => ({ data: domain.data, field }));
+  }
+  return domain.fields.filter((field): field is ScaleDataRef => !Array.isArray(field) && 'data' in field);
+};
+
+/** Uses a finite domain when a continuous scale's contributing datasets are all empty. */
+export const addEmptyDomainFallbacks = produce<Scale[]>((scales) => {
+  for (const scale of scales) {
+    const { domain } = scale;
+    if (
+      scale.type !== 'linear' ||
+      scale.domainRaw !== undefined ||
+      !domain ||
+      Array.isArray(domain) ||
+      'signal' in domain
+    )
+      continue;
+    const sources = [...new Set(getDomainDataFields(domain).map(({ data }) => data))];
+    if (!sources.length) continue;
+    const hasRows = sources.map((data) => `length(data(${JSON.stringify(data)}))`).join(' || ');
+    scale.domainRaw = { signal: `${hasRows} ? null : [0, 1]` };
+  }
 });
 
 export const addContinuousDimensionScale = (
@@ -89,7 +123,7 @@ export const addContinuousDimensionScale = (
 ) => {
   const index = getScaleIndexByType(scales, scaleType, 'x');
   const fields = [getDimensionField(dimension, scaleType)];
-  scales[index] = addDomainFields(scales[index], fields);
+  scales[index] = addDomainFields(scales[index], fields, FILTERED_TABLE);
   if (padding !== undefined) {
     scales[index] = overridePadding(scales[index], padding);
   }
@@ -122,7 +156,7 @@ export const addMetricScale = (
   domainDataKey?: string
 ) => {
   const index = getScaleIndexByType(scales, 'linear', metricAxis, scaleName, domainDataKey);
-  scales[index] = addDomainFields(scales[index], metricKeys);
+  scales[index] = addDomainFields(scales[index], metricKeys, domainDataKey ?? FILTERED_TABLE);
 };
 
 /**

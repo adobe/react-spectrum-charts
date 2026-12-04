@@ -29,13 +29,12 @@ export function getDualAxisScaleNames(baseScaleName: string) {
 }
 
 export const getScaleField = (scale: Scale): string | undefined => {
-  if (scale.domain) {
-    if ('field' in scale.domain) {
-      return scale.domain.field.toString();
-    }
-    if ('fields' in scale.domain) {
-      return scale.domain.fields[0]?.toString();
-    }
+  const { domain } = scale;
+  if (!domain || Array.isArray(domain) || 'signal' in domain) return undefined;
+  const field = 'field' in domain ? domain.field : domain.fields[0];
+  if (typeof field === 'string') return field;
+  if (field && typeof field === 'object' && !Array.isArray(field) && 'field' in field) {
+    return typeof field.field === 'string' ? field.field : undefined;
   }
   return undefined;
 };

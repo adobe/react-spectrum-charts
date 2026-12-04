@@ -26,7 +26,7 @@ import {
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
-import { getTableData } from '../data/dataUtils.js';
+import { getDatumFieldExpr, getTableData } from '../data/dataUtils.js';
 import { addFieldToFacetScaleDomain } from '../scale/scaleSpecBuilder.js';
 import { addHighlightSignalLegendHoverEvents, getGenericValueSignal } from '../signal/signalSpecBuilder.js';
 import { getLineWidthPixelsFromLineWidth, getPathFromSymbolShape, getStrokeDashFromLineType } from '../specUtils.js';
@@ -297,7 +297,7 @@ const addMarks = produce<Mark[], [LegendSpecOptions]>((marks, { highlight, keys,
 export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }]>(
   (data, { facets, hiddenEntries, highlight, keys, name }) => {
     // expression for combining all the facets into a single key
-    const expr = facets.map((facet) => `datum.${facet}`).join(' + " | " + ');
+    const expr = facets.map(getDatumFieldExpr).join(' + " | " + ');
     data.push({
       name: `${name}Aggregate`,
       source: 'table',
@@ -348,7 +348,7 @@ export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }
       tableData.transform.push({
         type: 'formula',
         as: `${name}_${GROUP_ID}`,
-        expr: keys.map((key) => `datum.${key}`).join(' + " | " + '),
+        expr: keys.map(getDatumFieldExpr).join(' + " | " + '),
       });
     }
 

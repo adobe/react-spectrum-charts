@@ -1,0 +1,288 @@
+---
+stage: lab
+sidebar_position: 10
+title: Histogram
+description: Histograms that show how a numeric field is distributed by counting or summing rows in bins, as counts, shares, or densities, with an optional density curve.
+---
+
+import { PropsTable } from '@site/src/components/PropsTable';
+import { DataCode } from '@site/src/components/examples/DataCode';
+import {
+  HistogramAnimationPlayground,
+  HistogramAxisPlayground,
+  HistogramBinAnchorPlayground,
+  HistogramBinEdgesPlayground,
+  HistogramBinsPlayground,
+  HistogramColorPlayground,
+  HistogramDensityCurvePlayground,
+  HistogramInteractionPlayground,
+  HistogramLegendPlayground,
+  HistogramOrientationPlayground,
+  HistogramPlayground,
+  HistogramSeriesStatePlayground,
+  HistogramStatesPlayground,
+  HistogramWeightPlayground,
+  HistogramYValuePlayground,
+} from '@site/src/playgrounds/histogram';
+
+# Histogram
+
+<StageBadge />
+
+Histograms show how a numeric field is distributed. `Histogram` splits the field's range into bins
+on a continuous x axis and draws one bar per bin, as tall as the number of rows in it.
+
+<HistogramPlayground />
+
+Use a histogram to see the shape of one measure: where values cluster, how far they spread, and
+whether they skew or have gaps. Use a [bar chart](./bar.mdx) to compare values across named
+categories, and a box plot when you only need medians and quartiles to compare many groups side by
+side.
+
+`Histogram` is a lab component. Import it from the `lab` subpath:
+
+```tsx
+import { Axis, Chart } from '@spectrum-charts/react-spectrum-charts-s2';
+import { Histogram } from '@spectrum-charts/react-spectrum-charts-s2/lab';
+```
+
+## Data
+
+`data` goes on `Chart` as an array of raw rows, one per observation; `Histogram` does the binning
+and counting. `metric` names the numeric field to bin (default `value`). Rows where that field
+isn't a finite number, such as `null`, are left out of every bin and every total. The examples on
+this page use `histogramResponseData`, one row per API request, where two timed-out requests have
+no `responseTime`:
+
+<DataCode name="histogramResponseData" />
+
+```tsx
+<Chart data={histogramResponseData}>
+  <Axis position="left" grid />
+  <Axis position="bottom" baseline title="Response time (ms)" />
+  <Histogram metric="responseTime" />
+</Chart>
+```
+
+Add `Axis` siblings to label the scales. The x scale spans the bins, and the y scale starts at 0.
+Field names may contain spaces or hyphens, such as `metric="response time"`. Dot paths such as
+`metric="request.duration"` read nested fields; escape a literal dot with a backslash.
+
+### Empty and loading
+
+When `data` is an empty array, `Chart` shows `emptyStateText` instead. Set `loading` on `Chart` to
+show a spinner while data loads.
+If the array is nonempty but every observation is invalid or excluded, no bars or density curves
+are drawn. Automatic continuous axes use `[0, 1]`; an explicit axis `range` still takes precedence.
+
+<HistogramStatesPlayground />
+
+## Bins
+
+By default the bins are evenly sized and cover the data's range. The number of bins follows the
+number of rows (the Rice rule: twice the cube root of the row count, rounded up and kept between 5
+and 50), and the bin width is rounded to a nice number, so 96 response times allow up to 10 bins
+and get 200ms bins. Bins inside the range with no rows draw at zero
+height, so gaps in the distribution stay visible.
+
+- `binCount` sets the maximum number of bins. The width is still rounded to a nice number, so you
+  may get fewer bins than you ask for.
+- `binSize` sets an exact bin width and overrides `binCount`.
+- `extent` sets the `[min, max]` range to bin over, for example to leave out a long tail. Rows
+  outside it are ignored, including when `max` falls inside a bin. Both endpoints are included,
+  and the first bin starts exactly at `min` instead of a rounded value.
+
+<HistogramBinsPlayground />
+
+### Anchoring bins
+
+`binAnchor` sets a value that a bin edge lines up with. Bins keep their width and shift so one edge
+falls on the anchor, for example `binAnchor={50}` with `binSize={100}` makes bins of 50–150ms,
+150–250ms, and so on, centered on whole hundreds. It applies to evenly sized bins only and is
+ignored with `binEdges`.
+
+<HistogramBinAnchorPlayground />
+
+### Uneven bins
+
+`binEdges` sets the edges of each bin, for bins that match meaningful thresholds such as service
+levels. It overrides `binCount`, `binSize`, and `extent`; rows below the first edge or above the
+last are ignored. Wide bins collect more rows just because they're wide, so pair uneven bins with
+`yValue="density"` to keep bar areas proportional to their share of rows.
+
+<HistogramBinEdgesPlayground />
+
+## Series
+
+Set `color` to a field to split the histogram into one series per value, each in the next color of
+the chart's `colors`. Every series uses the same bins, and the series stack on top of each other
+in each bin, so each stack is the overall distribution.
+
+Without a field, every bar uses one static color, `categorical-100`. Pass `{ value: 'gray-700' }`
+or another color token for a different static color.
+
+<HistogramColorPlayground />
+
+## Bar height
+
+`yValue` sets what each bar's height measures:
+
+- `count` (default) is the number of rows in the bin.
+- `percent` is the bin's share of rows, from 0 to 1. Series share the overall total, so the
+  whole stack adds up to 1.
+- `density` is the share divided by the bin width, so bar area, not height, shows the share. Use it
+  with uneven bins.
+
+`cumulative` adds up bars from left to right, so each bar shows how many rows are at or below its
+bin's end. With `percent` or `density`, cumulative bars show the cumulative share and end at 1.
+
+<HistogramYValuePlayground />
+
+## Weighted bins
+
+By default each bar counts the rows in its bin. Set `weight` to a numeric field to add up that
+field per bin instead, for example the total payload transferred by requests of each response
+time. Rows where the weight isn't a finite number are left out, like rows without a `metric` value.
+Weights must be nonnegative: negative-weight rows are also left out of bins and totals.
+Zero-weight rows still contribute to `count`, but not to the total weight.
+
+- Bin rows get a `sum` field with the bin's total; `count` is still the number of rows.
+- `percent`, `density`, and `cumulative` are worked out from the sums, so `percent` is the bin's
+  share of the total weight.
+- The count axis title becomes "Sum of" and the field name, for example "Sum of payloadSize". Pass
+  `title` on the `Axis` for a friendlier label.
+
+<HistogramWeightPlayground />
+
+## Orientation
+
+`orientation` sets which way bars grow:
+
+- `vertical` (default) puts bins along the x axis, with bars rising from the bottom.
+- `horizontal` puts bins up the y axis, lowest at the bottom, with bars growing to the right.
+
+In a horizontal histogram, the count axis is the bottom or top `Axis`: it gets the automatic
+title and percentage labels, and the bin field's title goes on the left or right `Axis`.
+
+<HistogramOrientationPlayground />
+
+## Density curve
+
+Set `densityCurve` to draw a smoothed estimate of the distribution (a kernel density estimate) as a
+line over the bars. The curve is scaled to match the bars, whether they show counts, shares,
+densities, or cumulative values, so it reads on the same axis. It shows the overall shape without
+the steps that the choice of bins adds. There's a single neutral line for the whole histogram,
+even when a `color` field splits it into series.
+The curve uses only the observations retained by `extent` or `binEdges`, just like the bars.
+
+<HistogramDensityCurvePlayground />
+
+The curve isn't drawn with `weight`, or with `binEdges` unless `yValue="density"` or `cumulative`
+is set, since uneven bins have no single bin width to scale it to.
+
+## Axis
+
+The count axis is the left or right `Axis`, or the bottom or top `Axis` in a
+[horizontal histogram](#orientation). Without a `title`, it gets a localized title for what the
+bars measure: "Count", "Sum of" and the `weight` field, "Percent", "Density", "Cumulative count",
+or "Cumulative percent". Pass `title` to use your own, for example "Requests".
+
+`percent` values, and cumulative shares (`cumulative` with `yValue="percent"` or `"density"`), go
+from 0 to 1, so the count axis labels them as percentages unless you set its `labelFormat`.
+
+Bars are clipped to the plot area, so a fixed axis `range` that's narrower than the bins
+cuts bars off at the edge instead of drawing them over the axis.
+
+<HistogramAxisPlayground />
+
+See [Axis](./axis.mdx) for more options.
+
+### Sharing axes
+
+Multiple `Histogram` marks contribute their bin ranges and bar heights to the shared axes.
+Use comparable metric units and bar-height modes when layering them; otherwise use separate charts.
+
+## Legend
+
+Add `Legend` as a sibling of `Histogram` to list the series of a `color` field. The plot shrinks to
+make room for it.
+
+- `highlight` fades the other series while an entry is hovered.
+- `isToggleable` lets users click an entry to hide or show its series. The bins are recalculated
+  from the rows that are still visible.
+
+<HistogramLegendPlayground />
+
+See [Legend](./legend.mdx) for more options.
+
+### Hiding and highlighting series
+
+`hiddenSeries` on `Chart` hides series from outside the chart, for example from a filter control,
+and `highlightedSeries` highlights one, for example from a table row. To start with series hidden
+but let users toggle them, set `defaultHiddenSeries` on a toggleable `Legend` instead.
+
+<HistogramSeriesStatePlayground />
+
+## Interaction
+
+### ChartInspect and ChartPopover
+
+Add `ChartInspect` to show details on hover and `ChartPopover` to show details on click. Pass a
+function as children that takes the hovered bin's row and returns the content. Each bin row has:
+
+| Field                                  | Value                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `binStart`, `binEnd`                   | The bin's range on the x axis.                                                                                |
+| `count`                                | Rows in the bin.                                                                                              |
+| `sum`                                  | The total of the `weight` field in the bin, when `weight` is set.                                             |
+| `percent`                              | The bin's share of rows (or of the total weight), from 0 to 1, using the same total as `yValue="percent"`.    |
+| `density`                              | `percent` divided by the bin width.                                                                           |
+| `cumulativeCount`, `cumulativePercent` | Running totals from the lowest bin, when `cumulative` is set. With `weight`, `cumulativeCount` adds up `sum`. |
+| The `color` field                      | The bin's series, when `color` is a field.                                                                    |
+
+Hovering a bin fades the other bins, and the bin with an open popover stays highlighted while the
+others fade. `rightClick` on `ChartPopover` opens it on right-click instead.
+
+<HistogramInteractionPlayground />
+
+See [Interaction](./interaction.mdx) for more about inspects and popovers.
+
+### Callbacks
+
+`onClick` on `Histogram` is called with the clicked bin's row, for example to filter a table to the
+requests in that bin.
+
+```tsx
+<Histogram metric="responseTime" onClick={(datum) => showRequests(datum.binStart, datum.binEnd)} />
+```
+
+## Animation
+
+The chart's `animationTypes` lists which animations play. `drawIn` brings the bars in when the
+chart mounts, and `drawInEffect` on `Histogram` sets how:
+
+- `grow` (default) grows every bar from the baseline together over 700ms.
+- `sweep` grows bars one after another, starting from the lowest bin: left to right, or bottom to
+  top in a horizontal histogram. It takes slightly longer, 850ms.
+- `fade` fades bars in at full height over 700ms.
+
+A density curve fades in alongside the bars.
+
+<HistogramAnimationPlayground />
+
+Draw-in plays once when the chart mounts. Set `animationTypes={['hover']}` to turn off draw-in, or
+`animations={false}` to turn off all animation. See [Animation](./guides/animation.mdx).
+
+:::note
+Hovered and faded bins switch opacity instantly; the `hover` animation doesn't apply to `Histogram`
+yet.
+:::
+
+## API
+
+### Histogram
+
+`name` identifies the histogram's marks and signals in the rendered Vega spec. It defaults to
+`histogram0`, `histogram1`, and so on.
+
+<PropsTable component="Histogram" />

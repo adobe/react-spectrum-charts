@@ -13,7 +13,25 @@ import { Transforms } from 'vega';
 
 import { DEFAULT_TIME_DIMENSION, DEFAULT_TRANSFORMED_TIME_DIMENSION, TABLE } from '@spectrum-charts/core-s2/constants';
 
-import { addTimeTransform, getSeriesIdTransform, getTableData, hasTransformByAs } from './dataUtils.js';
+import {
+  addTimeTransform,
+  getDatumFieldExpr,
+  getSeriesIdTransform,
+  getTableData,
+  hasTransformByAs,
+} from './dataUtils.js';
+
+describe('getDatumFieldExpr()', () => {
+  test.each([
+    ['response time', 'datum["response time"]'],
+    ['response-time', 'datum["response-time"]'],
+    ['nested.response time', 'datum.nested["response time"]'],
+    ['response\\.time', 'datum["response.time"]'],
+    ['["say \\"hello\\""]', 'datum["say \\"hello\\""]'],
+  ])('escapes %s without changing its path semantics', (field, expression) => {
+    expect(getDatumFieldExpr(field)).toBe(expression);
+  });
+});
 
 describe('addTimeTransform()', () => {
   test('should return the time transforms', () => {

@@ -22,6 +22,7 @@ import {
   BulletOptions,
   ComboOptions,
   DonutOptions,
+  HistogramOptions,
   LineOptions,
   ScatterOptions,
   VennOptions,
@@ -35,7 +36,7 @@ export type Height = number | `${number}%`;
 export type HighlightedItem = string | number | (string | number)[];
 export type TooltipAnchor = 'cursor' | 'mark';
 export type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
-export type Width = number | 'auto' | string;
+export type Width = number | string;
 
 export type ChartColors = Colors | Colors[];
 export type LineTypes = LineType[] | LineType[][];
@@ -60,6 +61,7 @@ export type MarkOptions =
   | BulletOptions
   | ComboOptions
   | DonutOptions
+  | HistogramOptions
   | LineOptions
   | ScatterOptions
   | VennOptions;
