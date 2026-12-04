@@ -52,7 +52,7 @@ export const scatterMarks = ({ variant }: MarksProps): ReactElement[] => {
       {full && (
         // TrendlineAnnotation fails to render with regression methods such as linear
         <Trendline method="median">
-          <TrendlineAnnotation badge />
+          <TrendlineAnnotation />
         </Trendline>
       )}
     </Scatter>,
