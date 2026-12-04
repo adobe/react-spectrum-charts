@@ -337,8 +337,28 @@ own content.
 <DonutInteractionPlayground />
 
 Hovering an interactive segment fades the other segments and their labels. A donut without
-`ChartInspect`, `ChartPopover`, `SegmentLabel`, or a `Legend` with `highlight` doesn't
+callbacks, `ChartInspect`, `ChartPopover`, `SegmentLabel`, or a `Legend` with `highlight` doesn't
 respond to the pointer.
+
+### Pointer callbacks
+
+`onMouseOver`, `onMouseOut`, and `onClick` receive the segment datum. `onContextMenu` receives
+`(event: MouseEvent, datum)` so you can position a custom menu. These callbacks work on arcs
+and segment labels without `ChartInspect`; they do not fire on the summary or legend.
+The native context menu is unchanged when no context-menu callback or right-click popover
+is present. Use `Chart.idKey` and your own row fields for stable identity: labels may supply
+a transformed copy of a row, not the original object.
+
+```tsx
+<Chart data={data} idKey="id">
+  <Donut
+    onMouseOver={(datum) => setHoveredId(datum.id)}
+    onMouseOut={() => setHoveredId(null)}
+    onClick={(datum) => selectSegment(datum.id)}
+    onContextMenu={(event, datum) => openMenu(event.clientX, event.clientY, datum.id)}
+  />
+</Chart>
+```
 
 ### Highlighting
 

@@ -31,6 +31,10 @@ const Donut: FC<DonutProps> = ({
   labelSpaceRatio,
   metric = DEFAULT_METRIC,
   name,
+  onClick,
+  onContextMenu,
+  onMouseOver,
+  onMouseOut,
   sortOrder = 'valueDescending',
   variant = 'circle',
 }) => {
