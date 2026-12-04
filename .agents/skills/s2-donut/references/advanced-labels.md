@@ -2,7 +2,7 @@
 
 Tokens referenced below are defined in [`tokens.md`](tokens.md) — this file covers feature behavior only, not token values.
 
-- Column layout: swatch (`chart.donut.size.swatch`, shape: `roundedSquarePath` from [`s2-design-tokens`](../../s2-design-tokens/SKILL.md) SVG Paths — reuse this path rather than inventing a new one) → name (`text-secondary`, same **size** as direct-label value, weight `400`) → value/% (`text-primary`) → optional exact-value detail row (`text-secondary`)
+- Column layout: swatch (`chart.donut.size.swatch`, shape: `roundedSquarePath` from the Shapes section of [`s2-design-tokens`](../../s2-design-tokens/SKILL.md) — reuse this path rather than inventing a new one) → name (`text-secondary`, same **size** as direct-label value, weight `400`) → value/% (`text-primary`) → optional exact-value detail row (`text-secondary`)
 - Gap from the ring: `20px` (`chart.donut.spacing.label-ring-gap`, shared with direct labels) — the label block must **never overlap the ring**, same rule as direct labels. Measure against the whole block's real rendered bounding box (swatch + text together), not an anchor coordinate — see the implementation-direction note in [`direct-labels.md`](direct-labels.md); the same measurement mistake applies here
 - Swatch and name are **always on the same line** (horizontal row, never stacked), gap: `8px` (`chart.donut.spacing.advanced-label-swatch-gap`) — distinct from the plain legend's `10px` swatch gap
 - Gap between name and value/%: `4px` (`chart.donut.spacing.advanced-label-name-value-gap`)

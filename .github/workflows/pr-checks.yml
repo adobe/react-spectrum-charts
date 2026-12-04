@@ -67,6 +67,10 @@ jobs:
       - name: Build 🛠️
         run: yarn build
 
+      - name: Check Design Token Skill 🎨
+        # Fails if .agents/skills/s2-design-tokens/SKILL.md is stale; uses the MCP build from the Build step above
+        run: node scripts/createDesignTokenSkill.js --check
+
       - name: Build Storybook
         # Don't run Storybook build on PRs from forks
         if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}

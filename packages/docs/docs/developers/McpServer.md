@@ -47,7 +47,7 @@ Then restart Cursor.
 
 ## Available Tools
 
-The MCP server provides two tools:
+The MCP server provides these tools:
 
 ### list_rsc_docs
 
@@ -73,6 +73,28 @@ Returns the full markdown content for a documentation page by ID.
 ```
 read_rsc_doc({ id: "api/visualizations/Bar" })
 ```
+
+### list_design_tokens / read_design_tokens
+
+List the Spectrum 2 design token categories (foundation, colors, axis, legend, donut, motion, and more), then return the values for one category. Values come straight from `@spectrum-charts/core-s2/tokens`, the same tokens S2 charts render with.
+
+**Example usage:**
+```
+read_design_tokens({ id: "axis" })
+```
+
+### list_design_guidelines / read_design_guideline
+
+List the Spectrum 2 chart design guideline pages, then return one as markdown: when to use the chart, anatomy, limits, states, labels, accessibility, and do/don't rules. Style values are filled in from the design tokens, so each page has the exact values charts render with.
+
+**Example usage:**
+```
+read_design_guideline({ id: "line" })
+```
+
+### list_chart_features / read_chart_feature
+
+List the engine-agnostic chart features React Spectrum Charts implements, then return the detail for one feature.
 
 ## Usage Tips
 
