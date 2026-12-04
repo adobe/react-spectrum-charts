@@ -11,6 +11,7 @@
  */
 import { formatLocale } from 'd3-format';
 import { FontWeight, Locale, NumberLocale, TimeLocale } from 'vega';
+import { toString as toVegaString } from 'vega-util';
 
 import {
   ANIMATION_HOVER_SPEED,
@@ -57,6 +58,7 @@ export const getExpressionFunctions = (
     formatHorizontalTimeAxisLabels: formatHorizontalTimeAxisLabels(),
     formatVerticalAxisTimeLabels: formatVerticalAxisTimeLabels(),
     getLabelWidth,
+    getMaxLabelWidth,
     hoverAnimFraction,
     hoverDeemphasisOpacity,
     rscLinePoint: getLineHoverDatum,
@@ -255,6 +257,14 @@ const getLabelWidth = (text: string, fontWeight: FontWeight = 'bold', fontSize: 
   }
   return width;
 };
+
+const getMaxLabelWidth = (
+  rows: readonly Record<string, unknown>[],
+  field: string,
+  fontWeight: FontWeight,
+  fontSize: number
+): number =>
+  rows.reduce((width, row) => Math.max(width, getLabelWidth(toVegaString(row[field]) ?? '', fontWeight, fontSize)), 0);
 
 /**
  * Gets the smallest top y of a donut label's collision boxes.
@@ -494,6 +504,7 @@ export const expressionFunctions = {
   formatHorizontalTimeAxisLabels: formatHorizontalTimeAxisLabels(),
   formatVerticalAxisTimeLabels: formatVerticalAxisTimeLabels(),
   getLabelWidth,
+  getMaxLabelWidth,
   hoverAnimFraction,
   hoverDeemphasisOpacity,
   hoverFraction,

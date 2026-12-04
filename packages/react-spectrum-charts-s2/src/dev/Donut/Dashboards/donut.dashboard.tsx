@@ -283,14 +283,33 @@ const baseDonutVariations: Variation[] = [
       </DonutVariationChart>
     ),
   },
-
+  {
+    id: 'compact-label-space',
+    title: 'Compact measured labels',
+    description: 'Fills a short, wide plot using measured labels without an extra proportional margin.',
+    dataset: 'canonical',
+    usesDashboardDataset: false,
+    coverage: ['Donut.labelSpaceRatio'],
+    render: () => (
+      <DonutVariationChart
+        data={[
+          { series: 'Alpha', value: 60, share: '60.0%' },
+          { series: 'Beta', value: 40, share: '40.0%' },
+        ]}
+        chartProps={{ width: 274, height: 180 }}
+        donutProps={{ labelSpaceRatio: 0 }}
+      >
+        <SegmentLabel labelKey="share" value={false} percent={false} />
+      </DonutVariationChart>
+    ),
+  },
   {
     id: 'compact-value-labels',
     title: 'Compact formatted values',
     description: 'Reserves complete supplied numeric labels with larger, stronger primary text.',
     dataset: 'canonical',
     usesDashboardDataset: false,
-    coverage: ['SegmentLabel.labelKey', 'SegmentLabel.fontSize', 'SegmentLabel.fontWeight'],
+    coverage: ['Donut.labelSpaceRatio', 'SegmentLabel.labelKey', 'SegmentLabel.fontSize', 'SegmentLabel.fontWeight'],
     render: () => (
       <DonutVariationChart
         data={Array.from({ length: 5 }, (_, index) => ({
@@ -299,6 +318,7 @@ const baseDonutVariations: Variation[] = [
           formattedValue: '20,000,000',
         }))}
         chartProps={{ width: 350, height: 274 }}
+        donutProps={{ labelSpaceRatio: 0 }}
       >
         <SegmentLabel labelKey="formattedValue" value={false} percent={false} fontSize={12} fontWeight={600} />
       </DonutVariationChart>
@@ -854,6 +874,7 @@ const donutCoverage: PropCoverage<DonutProps> = {
   hideDeemphasizedLabels: ['hidden-deemphasized-labels'],
   holeRatio: ['defaults', 'pie', 'wide-ring'],
   isBoolean: ['boolean'],
+  labelSpaceRatio: ['compact-label-space', 'compact-value-labels'],
   metric: ['defaults', 'boolean'],
   name: ['named-interactive'],
   sortOrder: ['defaults', 'sort-order-data', 'semicircle', 'semicircle-sort-order-data'],
