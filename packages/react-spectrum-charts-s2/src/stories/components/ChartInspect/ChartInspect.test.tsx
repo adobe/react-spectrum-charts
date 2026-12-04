@@ -14,6 +14,7 @@ import { FADE_FACTOR } from '@spectrum-charts/core-s2/constants';
 import { ChartInspect } from '../../../components/index.js';
 import {
   allElementsHaveAttributeValue,
+  clickNthElement,
   findAllMarksByGroupName,
   findChart,
   findMarksByGroupName,
@@ -26,7 +27,7 @@ import {
   within,
 } from '../../../test-utils/index.js';
 import '../../../test-utils/__mocks__/matchMedia.mock.js';
-import { Basic, HighlightBy, OnLine } from './ChartInspect.story.js';
+import { Basic, HighlightBy, OnLine, SeriesValues } from './ChartInspect.story.js';
 
 describe('ChartInspect', () => {
   // ChartInspect is not a real React component. This test provides coverage for sonarqube.
@@ -72,6 +73,35 @@ describe('ChartInspect', () => {
     await unhoverNthElement(paths, 0);
     expect(highlightRule).not.toBeInTheDocument();
     expect(highlightPoint).not.toBeInTheDocument();
+  });
+
+  test('Line inspect without children lists every visible series, ranked by value', async () => {
+    render(<SeriesValues {...SeriesValues.args} />);
+    const chart = await findChart();
+    const paths = await findAllMarksByGroupName(chart, 'line0_voronoi');
+
+    await hoverNthElement(paths, 0);
+    const inspect = await screen.findByTestId('rsc-tooltip');
+    const list = within(inspect).getByTestId('line-series-list');
+    expect(within(list).getByText(/Nov 8, 2022/)).toBeInTheDocument();
+    const rows = within(list).getAllByTestId('line-series-list-row');
+    // Print starts hidden in the legend
+    expect(rows).toHaveLength(17);
+    expect(within(list).queryByText('Print')).not.toBeInTheDocument();
+    const values = rows.map((row) => Number(row.lastChild?.textContent?.replaceAll(',', '')));
+    expect(values).toStrictEqual([...values].sort((a, b) => b - a));
+    expect(within(list).getByRole('list')).toHaveAttribute('data-columns', '2');
+    expect(inspect.querySelectorAll('.is-hovered')).toHaveLength(1);
+  });
+
+  test('Line popover without children lists every visible series', async () => {
+    render(<SeriesValues {...SeriesValues.args} />);
+    const chart = await findChart();
+    const paths = await findAllMarksByGroupName(chart, 'line0_voronoi');
+
+    await clickNthElement(paths, 0);
+    const popover = await screen.findByTestId('rsc-popover');
+    expect(within(popover).getAllByTestId('line-series-list-row')).toHaveLength(17);
   });
 
   test('Dodged bar inspect opens on hover and bar is highlighted correctly', async () => {

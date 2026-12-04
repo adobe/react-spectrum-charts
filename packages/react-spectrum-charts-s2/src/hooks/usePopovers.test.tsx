@@ -13,7 +13,7 @@ import { createElement } from 'react';
 
 import { renderHook } from '@testing-library/react';
 
-import { Bar, ChartPopover, Donut } from '../components/index.js';
+import { Bar, ChartPopover, Donut, Line } from '../components/index.js';
 import { ChartChildElement } from '../types/index.js';
 import usePopovers from './usePopovers.js';
 
@@ -52,6 +52,22 @@ describe('usePopovers', () => {
 
   test('ignores a non-donut child without children', () => {
     expect(run([createElement(Bar, {}, createElement(ChartPopover))])).toHaveLength(0);
+  });
+
+  test('lists the line series for a line popover without children', () => {
+    const [detail] = run([createElement(Line, { color: 'series', metric: 'visits' }, createElement(ChartPopover))]);
+    expect(detail.defaultLineContent).toEqual({
+      colorKey: 'series',
+      colorValue: undefined,
+      dimensionKey: 'datetime',
+      metricKey: 'visits',
+      scaleType: 'time',
+    });
+  });
+
+  test('uses children instead of the line series list when provided', () => {
+    const [detail] = run([createElement(Line, {}, <ChartPopover>{callback}</ChartPopover>)]);
+    expect(detail.defaultLineContent).toBeUndefined();
   });
 
   test('does not add default donut content for non-donut marks', () => {

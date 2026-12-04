@@ -693,6 +693,20 @@ const childVariations: Variation[] = [
     ),
   },
   {
+    id: 'inspect-series-list',
+    title: 'Inspect series list',
+    description: 'Without children, lists every visible series at the hovered date, ranked by value.',
+    dataset: 'standard',
+    coverage: ['ChartInspect.children=none', 'Legend.defaultHiddenSeries=[first]'],
+    render: () => (
+      <LineVariationChart
+        legend={(data) => <Legend defaultHiddenSeries={getLineSeries(data).slice(0, 1)} isToggleable />}
+      >
+        <ChartInspect highlightBy="dimension" />
+      </LineVariationChart>
+    ),
+  },
+  {
     id: 'inspect-highlight-keys',
     title: 'Inspect highlights by keys',
     description: 'Highlights every point sharing the hovered `isEstimated` value.',
@@ -829,6 +843,18 @@ const childVariations: Variation[] = [
     render: () => (
       <LineVariationChart>
         <ChartPopover UNSAFE_highlightBy="dimension">{popoverContent}</ChartPopover>
+      </LineVariationChart>
+    ),
+  },
+  {
+    id: 'popover-series-list',
+    title: 'Popover series list',
+    description: 'Without children, the popover lists every visible series at the clicked date.',
+    dataset: 'standard',
+    coverage: ['ChartPopover.children=none'],
+    render: () => (
+      <LineVariationChart>
+        <ChartPopover UNSAFE_highlightBy="dimension" />
       </LineVariationChart>
     ),
   },
@@ -1415,7 +1441,7 @@ const chartActionBarCoverage: PropCoverage<ChartActionBarProps> = {
 };
 
 const chartInspectCoverage: PropCoverage<ChartInspectProps> = {
-  children: ['inspect-default'],
+  children: ['inspect-default', 'inspect-series-list'],
   excludeDataKeys: ['inspect-exclude-keys'],
   highlightBy: [
     'inspect-highlight-item',
@@ -1427,7 +1453,7 @@ const chartInspectCoverage: PropCoverage<ChartInspectProps> = {
 };
 
 const chartPopoverCoverage: PropCoverage<ChartPopoverProps> = {
-  children: ['popover-default'],
+  children: ['popover-default', 'popover-series-list'],
   containerPadding: ['popover-bounds'],
   contentMargin: ['popover-bounds'],
   height: ['popover-fixed-size', 'popover-bounds'],
@@ -1478,7 +1504,7 @@ const axisCoverage: SiblingCoverage<AxisProps> = {
 };
 
 const legendCoverage: SiblingCoverage<LegendProps> = {
-  defaultHiddenSeries: ['legend-toggleable'],
+  defaultHiddenSeries: ['legend-toggleable', 'inspect-series-list'],
   descriptions: ['legend-descriptions'],
   hiddenEntries: ['legend-hidden-entries'],
   highlight: ['legend-default'],
