@@ -17,8 +17,7 @@ import { ANIMATION_TIMER } from '@spectrum-charts/core-s2/constants';
 
 import { VegaChart, VegaChartProps } from './VegaChart.js';
 import { attachAnimationTicker } from './animation/animationTicker.js';
-import { ChartGeometryEvent } from './types/chart.types.js';
-import { resizeView } from './viewHost/index.js';
+import { ViewHost, resizeView } from './viewHost/index.js';
 
 jest.mock('vega-embed');
 jest.mock('./animation/animationTicker', () => ({
@@ -141,100 +140,20 @@ describe('VegaChart init render cycle', () => {
       mockAttachAnimationTicker.mockReturnValue(mockDetachAnimationTicker);
     });
 
-    test('publishes geometry only for the settled current generation, including projection-only updates', async () => {
-      const spec: Spec = {
-        scales: [{ name: 'x', type: 'linear', domain: [0, 100], range: 'width' }],
-        axes: [{ orient: 'bottom', scale: 'x' }],
-      };
-      const view = new View(parse(spec), { renderer: 'none' }).width(800).height(600);
-      const run = view.runAsync.bind(view);
-      let finishSecondPass: () => void = () => {};
-      jest
-        .spyOn(view, 'runAsync')
-        .mockImplementationOnce(() => run())
-        .mockImplementationOnce(
-          () =>
-            new Promise<View>((resolve) => {
-              finishSecondPass = () => {
-                void run().then(resolve);
-              };
-            })
-        );
-      mockEmbed.mockResolvedValue({ view } as Awaited<ReturnType<typeof embed>>);
-      const order: string[] = [];
-      const onGeometryChange = jest.fn<void, [ChartGeometryEvent]>(() => {
-        order.push('geometry');
-      });
-      const onRenderComplete = jest.fn(() => order.push('complete'));
-      const shared = { ...defaultProps, spec, onGeometryChange, onRenderComplete };
-      const { rerender, unmount } = render(
-        <VegaChart {...shared} axisProjections={[{ id: 'old', position: 'bottom', value: 20 }]} />
-      );
-      await waitFor(() => expect(view.runAsync).toHaveBeenCalledTimes(2));
-      expect(onGeometryChange).not.toHaveBeenCalled();
-      rerender(<VegaChart {...shared} axisProjections={[{ id: 'current', position: 'bottom', value: 30 }]} />);
-      await act(async () => finishSecondPass());
-      await waitFor(() => expect(onGeometryChange).toHaveBeenCalledTimes(1));
-      expect(onGeometryChange.mock.calls[0][0]).toMatchObject({
-        generation: 2,
-        projections: [{ id: 'current', coordinate: expect.any(Number) }],
-      });
-      expect(order).toEqual(['geometry', 'complete']);
-      expect(mockEmbed).toHaveBeenCalledTimes(1);
-      unmount();
-    });
-
-    test('surfaces projection failures without publishing render completion', async () => {
-      const spec: Spec = {
-        scales: [{ name: 'x', type: 'linear', domain: [0, 100], range: 'width' }],
-        axes: [{ orient: 'bottom', scale: 'x' }],
-      };
-      const view = new View(parse(spec), { renderer: 'none' }).width(800).height(600);
-      mockEmbed.mockResolvedValue({ view } as Awaited<ReturnType<typeof embed>>);
-      const onRenderComplete = jest.fn();
-      const onRenderError = jest.fn();
-      const { unmount } = render(
-        <VegaChart
-          {...defaultProps}
-          spec={spec}
-          axisProjections={[{ id: 'invalid', position: 'bottom', value: NaN }]}
-          onRenderError={onRenderError}
-          onRenderComplete={onRenderComplete}
-        />
-      );
-      await waitFor(() =>
-        expect(onRenderError).toHaveBeenCalledWith(
-          expect.objectContaining({
-            phase: 'resize',
-            generation: 1,
-            error: expect.any(Error),
-          })
-        )
-      );
-      expect(onRenderComplete).not.toHaveBeenCalled();
-      unmount();
-    });
-
     test('completes only after both asynchronous resize passes', async () => {
       let finishSecondPass: () => void = () => {};
       mockRunAsync
         .mockResolvedValueOnce(undefined)
         .mockReturnValueOnce(new Promise<void>((resolve) => (finishSecondPass = resolve)));
-      const onRenderStart = jest.fn();
-      const onRenderComplete = jest.fn();
-      render(
-        <VegaChart
-          {...defaultProps}
-          renderId="first"
-          onRenderStart={onRenderStart}
-          onRenderComplete={onRenderComplete}
-        />
-      );
+      const viewHost = { current: undefined as ViewHost | undefined };
+      render(<VegaChart {...defaultProps} viewHost={viewHost} />);
+      const complete = jest.fn();
+      const rendered = viewHost.current?.whenRendered().then(complete);
       await waitFor(() => expect(mockRunAsync).toHaveBeenCalledTimes(2));
-      expect(onRenderStart).toHaveBeenCalledWith({ generation: 1, renderId: 'first' });
-      expect(onRenderComplete).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
       await act(async () => finishSecondPass());
-      expect(onRenderComplete).toHaveBeenCalledWith({ generation: 1, renderId: 'first' });
+      await rendered;
+      expect(complete).toHaveBeenCalledTimes(1);
     });
 
     test.each(['embed', 'first resize', 'second resize'])('reports %s failures without completing', async (failure) => {
@@ -242,28 +161,20 @@ describe('VegaChart init render cycle', () => {
       if (failure === 'embed') mockEmbed.mockRejectedValueOnce(error);
       else if (failure === 'first resize') mockRunAsync.mockRejectedValueOnce(error);
       else mockRunAsync.mockResolvedValueOnce(undefined).mockRejectedValueOnce(error);
-      const onRenderError = jest.fn();
-      const onRenderComplete = jest.fn();
-      render(
-        <VegaChart {...defaultProps} renderId={12} onRenderError={onRenderError} onRenderComplete={onRenderComplete} />
-      );
-      await waitFor(() =>
-        expect(onRenderError).toHaveBeenCalledWith({
-          generation: 1,
-          renderId: 12,
-          phase: failure === 'embed' ? 'embed' : 'resize',
-          error,
-        })
-      );
-      expect(onRenderComplete).not.toHaveBeenCalled();
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const viewHost = { current: undefined as ViewHost | undefined };
+      render(<VegaChart {...defaultProps} viewHost={viewHost} />);
+      await expect(viewHost.current?.whenRendered()).rejects.toBe(error);
+      expect(log).toHaveBeenCalledWith('Failed to render chart:', error);
+      log.mockRestore();
     });
 
-    test('resizes an existing view and identifies the new revision without embedding again', async () => {
-      const onRenderComplete = jest.fn();
-      const { rerender } = render(<VegaChart {...defaultProps} renderId="first" onRenderComplete={onRenderComplete} />);
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledTimes(1));
-      rerender(<VegaChart {...defaultProps} width={500} renderId="second" onRenderComplete={onRenderComplete} />);
-      await waitFor(() => expect(onRenderComplete).toHaveBeenLastCalledWith({ generation: 2, renderId: 'second' }));
+    test('resizes an existing view without embedding again', async () => {
+      const viewHost = { current: undefined as ViewHost | undefined };
+      const { rerender } = render(<VegaChart {...defaultProps} viewHost={viewHost} />);
+      await viewHost.current?.whenRendered();
+      rerender(<VegaChart {...defaultProps} width={500} viewHost={viewHost} />);
+      await viewHost.current?.whenRendered();
       expect(mockEmbed).toHaveBeenCalledTimes(1);
       expect(mockWidth).toHaveBeenLastCalledWith(500);
       expect(mockRunAsync).toHaveBeenCalledTimes(4);
@@ -277,14 +188,14 @@ describe('VegaChart init render cycle', () => {
       const view = new View(parse(spec), { renderer: 'none' }).width(800).height(600);
       mockEmbed.mockResolvedValue({ view } as Awaited<ReturnType<typeof embed>>);
       const onNewView = jest.fn();
-      const onRenderComplete = jest.fn();
-      const shared = { ...defaultProps, spec, onNewView, onRenderComplete };
+      const viewHost = { current: undefined as ViewHost | undefined };
+      const shared = { ...defaultProps, spec, onNewView, viewHost };
       const { rerender, unmount } = render(
-        <VegaChart {...shared} data={[{ value: 1 }]} signals={{ highlightedSeries: 'A' }} renderId={1} />
+        <VegaChart {...shared} data={[{ value: 1 }]} signals={{ highlightedSeries: 'A' }} />
       );
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledTimes(1));
-      rerender(<VegaChart {...shared} data={[{ value: 2 }]} signals={{ highlightedSeries: 'B' }} renderId={2} />);
-      await waitFor(() => expect(onRenderComplete).toHaveBeenLastCalledWith({ generation: 2, renderId: 2 }));
+      await viewHost.current?.whenRendered();
+      rerender(<VegaChart {...shared} data={[{ value: 2 }]} signals={{ highlightedSeries: 'B' }} />);
+      await viewHost.current?.whenRendered();
       expect(view.data('table').map(({ value }) => value)).toEqual([2]);
       expect(view.signal('highlightedSeries')).toBe('B');
       expect(mockEmbed).toHaveBeenCalledTimes(1);
@@ -292,71 +203,61 @@ describe('VegaChart init render cycle', () => {
       unmount();
     });
 
-    test('uses the newest layout and revision when dimensions change during embed', async () => {
+    test('uses the newest layout when dimensions change during embed', async () => {
       let finishEmbed: (value: Awaited<ReturnType<typeof embed>>) => void = () => {};
       mockEmbed.mockReturnValueOnce(new Promise((resolve) => (finishEmbed = resolve)));
-      const onRenderComplete = jest.fn();
-      const { rerender } = render(<VegaChart {...defaultProps} renderId={1} onRenderComplete={onRenderComplete} />);
-      rerender(<VegaChart {...defaultProps} width={500} renderId={2} onRenderComplete={onRenderComplete} />);
+      const viewHost = { current: undefined as ViewHost | undefined };
+      const { rerender } = render(<VegaChart {...defaultProps} viewHost={viewHost} />);
+      const rendered = viewHost.current?.whenRendered();
+      rerender(<VegaChart {...defaultProps} width={500} viewHost={viewHost} />);
       await act(async () => finishEmbed({ view: createMockView() } as unknown as Awaited<ReturnType<typeof embed>>));
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledTimes(1));
-      expect(onRenderComplete).toHaveBeenCalledWith({ generation: 2, renderId: 2 });
+      await rendered;
       expect(mockWidth).toHaveBeenLastCalledWith(500);
       expect(mockEmbed).toHaveBeenCalledTimes(1);
     });
 
-    test('ignores a superseded resize rejection and runs the latest resize', async () => {
+    test('rejects if queued rendering fails rather than certifying an incomplete view', async () => {
       let failResize: (reason: Error) => void = () => {};
       mockRunAsync.mockReturnValueOnce(new Promise((_resolve, reject) => (failResize = reject)));
-      const onRenderError = jest.fn();
-      const onRenderComplete = jest.fn();
-      const { rerender } = render(
-        <VegaChart {...defaultProps} renderId={1} onRenderError={onRenderError} onRenderComplete={onRenderComplete} />
-      );
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const viewHost = { current: undefined as ViewHost | undefined };
+      const { rerender } = render(<VegaChart {...defaultProps} viewHost={viewHost} />);
       await waitFor(() => expect(mockRunAsync).toHaveBeenCalledTimes(1));
-      rerender(
-        <VegaChart
-          {...defaultProps}
-          width={500}
-          renderId={2}
-          onRenderError={onRenderError}
-          onRenderComplete={onRenderComplete}
-        />
-      );
+      rerender(<VegaChart {...defaultProps} width={500} viewHost={viewHost} />);
+      const failure = expect(viewHost.current?.whenRendered()).rejects.toThrow('superseded');
       await act(async () => failResize(new Error('superseded')));
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledWith({ generation: 2, renderId: 2 }));
-      expect(onRenderError).not.toHaveBeenCalled();
-      expect(onRenderComplete).toHaveBeenCalledTimes(1);
+      await failure;
+      log.mockRestore();
     });
 
-    test('does not run the second resize pass or emit events after unmount', async () => {
+    test('rejects on unmount and does not run the second resize pass', async () => {
       let finishResize: () => void = () => {};
       mockRunAsync.mockReturnValueOnce(new Promise<void>((resolve) => (finishResize = resolve)));
-      const onRenderComplete = jest.fn();
-      const onRenderError = jest.fn();
+      const viewHost = { current: undefined as ViewHost | undefined };
       const view = createMockView();
       mockEmbed.mockResolvedValueOnce({ view } as unknown as Awaited<ReturnType<typeof embed>>);
       const { unmount } = render(
-        <VegaChart {...defaultProps} onRenderComplete={onRenderComplete} onRenderError={onRenderError} />
+        <VegaChart {...defaultProps} viewHost={viewHost} />
       );
       await waitFor(() => expect(mockRunAsync).toHaveBeenCalledTimes(1));
+      const rendered = viewHost.current?.whenRendered();
       unmount();
+      await expect(rendered).rejects.toThrow('destroyed');
       await act(async () => finishResize());
       expect(mockRunAsync).toHaveBeenCalledTimes(1);
       expect(view.finalize).toHaveBeenCalledTimes(1);
-      expect(onRenderComplete).not.toHaveBeenCalled();
-      expect(onRenderError).not.toHaveBeenCalled();
+      expect(viewHost.current).toBeUndefined();
     });
 
     test('resumes the current view when data changed at zero dimensions after an earlier initialization', async () => {
-      const onRenderComplete = jest.fn();
-      const { rerender } = render(<VegaChart {...defaultProps} width={0} onRenderComplete={onRenderComplete} />);
-      rerender(<VegaChart {...defaultProps} onRenderComplete={onRenderComplete} />);
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledTimes(1));
+      const viewHost = { current: undefined as ViewHost | undefined };
+      const { rerender } = render(<VegaChart {...defaultProps} width={0} viewHost={viewHost} />);
+      rerender(<VegaChart {...defaultProps} viewHost={viewHost} />);
+      await viewHost.current?.whenRendered();
       const data = [{ value: 12 }];
-      rerender(<VegaChart {...defaultProps} data={data} width={0} onRenderComplete={onRenderComplete} />);
-      rerender(<VegaChart {...defaultProps} data={data} onRenderComplete={onRenderComplete} />);
-      await waitFor(() => expect(onRenderComplete).toHaveBeenCalledTimes(2));
+      rerender(<VegaChart {...defaultProps} data={data} width={0} viewHost={viewHost} />);
+      rerender(<VegaChart {...defaultProps} data={data} viewHost={viewHost} />);
+      await viewHost.current?.whenRendered();
       expect(mockEmbed).toHaveBeenCalledTimes(1);
     });
   });
