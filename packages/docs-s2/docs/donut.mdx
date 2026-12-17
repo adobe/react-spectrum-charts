@@ -134,10 +134,14 @@ collapse the ring.
 - `labelGap` adds extra pixels between the value and caption; it defaults to `0`.
 - `hideLabel` hides the caption and recenters the value without changing fit reporting.
 
-`Chart.onGeometryChange` reports `donutSummaries`, with each donut's `name`, `fits`,
-and `top`. The `top` coordinate includes the ring and visible segment labels in
-the same SVG/canvas coordinate frame as `plotBounds`. Position an external caption's
-bottom a few pixels above `top` to keep it near the artwork in tall or narrow charts.
+After `await chartRef.current.whenRendered()`, read
+`view.signal('sales_summaryFits')` for a `<Donut name="sales">` containing a
+`DonutSummary`. The boolean reports whether the complete summary fits. Native
+`view.scenegraph()` bounds are available for placing an external caption near the
+ring and visible segment labels, including in tall or narrow charts. Translate
+plot-local bounds using `view.origin()` and `view.padding()`; do not assume the
+artwork starts at the top of the chart. See [custom overlays](./chart.mdx#custom-overlays)
+for waiting and supersession handling.
 Fit checks the full caption and supplied `valueText` at their responsive font sizes,
 including `labelGap` and an 8px horizontal caption inset per side. It is independent of
 `hideLabel`, so a host can show the full caption outside a small donut and move it
