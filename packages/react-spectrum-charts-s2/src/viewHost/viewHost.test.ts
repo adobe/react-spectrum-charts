@@ -76,6 +76,111 @@ describe('createViewHost()', () => {
     return host;
   };
 
+  describe('whenRendered', () => {
+    test('waits for embed and both layout passes', async () => {
+      const host = createViewHost(document.createElement('div'));
+      host.update(base);
+      let finishLayout: () => void = () => {};
+      fakeViews[0].runAsync.mockResolvedValueOnce(undefined).mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishLayout = resolve;
+        })
+      );
+      const complete = jest.fn();
+      const rendered = host.whenRendered().then(complete);
+      resolvers[0]();
+      await flush();
+      expect(complete).not.toHaveBeenCalled();
+      finishLayout();
+      await rendered;
+      expect(complete).toHaveBeenCalledWith(fakeViews[0]);
+      await expect(host.whenRendered()).resolves.toBe(fakeViews[0]);
+    });
+
+    test('waits for a newer update requested while rendering', async () => {
+      const host = await mount();
+      let finishUpdate: () => void = () => {};
+      fakeViews[0].runAsync.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishUpdate = resolve;
+        })
+      );
+      host.update({ ...base, width: 500 });
+      const complete = jest.fn();
+      const rendered = host.whenRendered().then(complete);
+      host.update({ ...base, width: 600, table: [{ x: 2 }] });
+      await flush();
+      expect(complete).not.toHaveBeenCalled();
+      finishUpdate();
+      await rendered;
+      expect(fakeViews[0].width).toHaveBeenLastCalledWith(600);
+      expect(fakeViews[0].change).toHaveBeenCalledWith(TABLE, expect.anything());
+      expect(fakeViews[0].runAsync).toHaveBeenCalledTimes(6);
+      expect(complete).toHaveBeenCalledWith(fakeViews[0]);
+    });
+
+    test('follows a replacement view without waiting for a retired embed', async () => {
+      const host = createViewHost(document.createElement('div'));
+      host.update(base);
+      const rendered = host.whenRendered();
+      host.update({ ...base, environment: { ...base.environment, padding: 4 } });
+      resolvers[1]();
+      await expect(rendered).resolves.toBe(fakeViews[1]);
+      resolvers[0]();
+      await flush();
+      expect(fakeViews[0].finalize).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['embed', 'update'])('rejects on %s failure and recovers on a later update', async (phase) => {
+      const error = new Error('render failed');
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const host = createViewHost(document.createElement('div'));
+      if (phase === 'embed') {
+        embedSpy.mockRejectedValueOnce(error);
+      }
+      host.update(base);
+      if (phase === 'update') {
+        resolvers[0]();
+        await host.whenRendered();
+        fakeViews[0].runAsync.mockRejectedValueOnce(error);
+        host.update({ ...base, width: 500 });
+      } else {
+        host.update({ ...base, width: 500 });
+      }
+      await expect(host.whenRendered()).rejects.toBe(error);
+      await expect(host.whenRendered()).rejects.toBe(error);
+      expect(log).toHaveBeenCalledWith('Failed to render chart:', error);
+      host.update({ ...base, width: 600 });
+      resolvers.at(-1)?.();
+      await expect(host.whenRendered()).resolves.toBe(fakeViews.at(-1));
+      log.mockRestore();
+    });
+
+    test('waits for valid dimensions instead of returning the previous layout', async () => {
+      const host = await mount();
+      host.update({ ...base, width: 0 });
+      const complete = jest.fn();
+      const rendered = host.whenRendered().then(complete);
+      await flush();
+      expect(complete).not.toHaveBeenCalled();
+      host.update({ ...base, width: 600 });
+      await rendered;
+      expect(fakeViews[0].width).toHaveBeenLastCalledWith(600);
+    });
+
+    test('rejects pending and subsequent callers when destroyed during embed', async () => {
+      const host = createViewHost(document.createElement('div'));
+      host.update(base);
+      const rendered = host.whenRendered();
+      host.destroy();
+      await expect(rendered).rejects.toThrow('destroyed');
+      await expect(host.whenRendered()).rejects.toThrow('destroyed');
+      resolvers[0]();
+      await flush();
+      expect(fakeViews[0].finalize).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('should embed once and call onNewView with the new view', async () => {
     await mount();
 
