@@ -81,68 +81,6 @@ before you render one.
 
 ## Size
 
-### Render lifecycle
-
-`renderId` optionally identifies a caller's requested revision. `onRenderStart`
-and `onRenderComplete` receive `{ generation, renderId }`; `generation` increases
-within a mounted chart. Completion waits for embed, view listeners, and both
-asynchronous layout passes. Size-only updates reuse the view. Superseded or
-unmounted work does not emit completion or errors.
-
-`onRenderError` receives `{ generation, renderId, phase, error }`, where `phase`
-is `embed` or `resize`. Without a handler, errors are logged. This includes
-rejected second-pass resize work, not only initial embed failures.
-
-Disable animations when final pixels are required. Completion does not wait for
-application-owned overlays, external fonts/assets, or subsequent interactions;
-callers must coordinate those separately. Zero-sized charts do not complete.
-
-### Axis projections
-
-Use `axisProjections` and `onGeometryChange` to position application-owned overlays
-without reading Vega scale names or scenegraph internals:
-
-```tsx
-const anchors = [
-  { id: 'target-date', position: 'bottom' as const, value: Date.UTC(2026, 0, 2) },
-];
-
-<Chart
-  data={rows}
-  animations={false}
-  axisProjections={anchors}
-  onRenderStart={hideOverlay}
-  onGeometryChange={({ plotBounds, projections, generation, renderId }) => {
-    updateOverlay({ plotBounds, projections, generation, renderId });
-  }}
-  onRenderError={hideOverlay}
->
-  <Axis position="bottom" labelFormat="time" hideDefaultLabels />
-  <Line dimension="timestamp" />
-</Chart>
-```
-
-Each request has a unique nonempty `id`, a declared axis `position`, and a finite
-numeric `value` (epoch milliseconds for time axes). Numeric continuous and
-temporal scales are supported; categorical, missing, or ambiguous axes report a
-render error. Requests do not add rows or expand domains. Axes may hide their
-labels but must still be declared.
-
-The callback runs after both layout passes, before `onRenderComplete`, and carries
-the current `{ generation, renderId }`, `plotBounds: { x, y, width, height }`, and
-`projections: [{ id, coordinate }]` in request order. Coordinates are pixels
-relative to the chart's rendered SVG or canvas, including padding and layout
-origin. Top/bottom axes return horizontal coordinates; left/right axes return
-vertical coordinates. A value outside the domain or plot returns `null`, even
-when the scale clamps. Zero is a valid coordinate.
-
-Projection-only changes reuse the view and start a new generation. Superseded or
-unmounted work cannot publish geometry. Hide or invalidate overlays on render
-start, source changes, failures, and unmount. Keep request references stable and
-overlay state separate from chart inputs to avoid render feedback loops. These
-are fixed-layout snapshots, not pointer hit-testing, ongoing animation tracking,
-font/asset readiness, or export readiness.
-
 ### Dimensions
 
 `width` is a number of pixels, `auto` (the default) to fill the parent's width, or a percentage of
@@ -286,6 +224,82 @@ chart to export, for example while loading or when there's no data.
 - `getSvg()`: resolves to the chart as an SVG string.
 
 <ChartHandleExample />
+
+### whenRendered
+
+`await chartRef.current.whenRendered()` resolves with the
+[Vega view](https://vega.github.io/vega/docs/api/view/) after the latest committed
+chart inputs and both layout passes finish. It also waits for newer updates or
+replacement views requested while the call is pending. Size-only updates reuse
+the view. Rendering failures reject the promise; a later input update can retry.
+Unmounting rejects pending calls. Calls made while loading or showing an empty
+state reject because there is no chart; zero-sized charts wait for a valid size.
+
+```tsx
+const chartRef = useRef<ChartHandle>(null);
+
+async function exportChart() {
+  try {
+    await chartRef.current!.whenRendered();
+    const svg = await chartRef.current!.getSvg();
+    saveSvg(svg);
+  } catch (error) {
+    showExportError(error);
+  }
+}
+
+<Chart ref={chartRef} data={data} animations={false}>
+  <Line />
+</Chart>;
+```
+
+Call after React commits the inputs you want to capture, not immediately after a
+state setter. This is a one-shot wait, not a subscription: call again after
+changes that require fresh overlay positions. Disable animations for final-pixel
+capture. Fonts, external assets, host-owned overlays, and later interactions
+remain the caller's responsibility.
+
+### Custom overlays
+
+The view returned by `whenRendered()` exposes Vega's `scale()`, `origin()`,
+`padding()`, `width()` and `height()` methods. For a time Line, `view.scale('xTime')`
+projects an epoch timestamp to a plot-local horizontal coordinate. Add the
+horizontal layout origin and left padding to position an overlay relative to the
+rendered chart:
+
+```tsx
+useEffect(() => {
+  let current = true;
+  hideOverlay();
+  const handle = chartRef.current;
+  if (!handle) return;
+  handle.whenRendered().then(
+    (view) => {
+      if (!current) return;
+      const padding = view.padding();
+      const left = typeof padding === 'number' ? padding : padding.left ?? 0;
+      const scale = view.scale('xTime');
+      const domain = scale.domain().map(Number);
+      const pixel = scale(timestamp);
+      if (timestamp < Math.min(...domain) || timestamp > Math.max(...domain) ||
+          !Number.isFinite(pixel) || pixel < 0 || pixel > view.width()) return;
+      positionOverlay(view.origin()[0] + left + pixel);
+    },
+    (error) => {
+      if (current) showOverlayError(error);
+    }
+  );
+  return () => { current = false; };
+}, [data, width, timestamp]);
+```
+
+Use the scale for your chart composition; the example assumes a
+`<Line scaleType="time" />`. Recalculate after every input or layout change that
+can move the plot, including height, axes, legend state and container size.
+Clear old positions before waiting and discard superseded results and errors
+on cleanup. Keep overlay state outside the chart's input-producing component to
+avoid feedback loops. Domain and plot clipping are the overlay owner's
+responsibility, and a coordinate of zero is valid.
 
 ## Advanced
 
