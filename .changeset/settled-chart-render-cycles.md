@@ -4,4 +4,4 @@
 "@spectrum-charts/docs-s2": patch
 ---
 
-Expose revision-aware render start, completion, and error callbacks. Await both resize passes, serialize updates to a view, discard superseded work, and finalize stale embeds without detached resize promises.
+Add `ChartHandle.whenRendered()` to await the latest chart inputs and layout before exporting or positioning overlays, with rejected promises when rendering fails.
