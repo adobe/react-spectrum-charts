@@ -105,6 +105,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
 
   const {
     chartView,
+    viewHost,
     chartId,
     popoverAnchorRef,
     isPopoverOpen,
@@ -168,7 +169,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
     }
   }, [isPopoverOpen]);
 
-  useChartImperativeHandle(ref, { chartView, title });
+  useChartImperativeHandle(ref, { chartView, viewHost, title });
   const actionBars = useActionBars(sanitizedChildren);
   const popovers = usePopovers(sanitizedChildren);
 
@@ -363,12 +364,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
           signals={signals}
           tooltip={tooltip}
           onNewView={handleNewView}
-          renderId={props.renderId}
-          onRenderStart={props.onRenderStart}
-          onRenderComplete={props.onRenderComplete}
-          onRenderError={props.onRenderError}
-          axisProjections={props.axisProjections}
-          onGeometryChange={props.onGeometryChange}
+          viewHost={viewHost}
         />
         {accessibleNavigation && navChartType && (
           <Navigator

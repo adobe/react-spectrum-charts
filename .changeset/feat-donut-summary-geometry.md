@@ -4,4 +4,4 @@
 '@spectrum-charts/docs-s2': patch
 ---
 
-Add summary caption spacing and visibility controls, plus settled fit and artwork bounds for externally positioned captions.
+Add summary caption spacing and visibility controls, and document reading settled fit and artwork geometry from the native Vega view.
