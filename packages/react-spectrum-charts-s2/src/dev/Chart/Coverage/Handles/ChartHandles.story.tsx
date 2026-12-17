@@ -30,12 +30,13 @@ export default {
   component: Chart,
 };
 
-const HandleStory = ({ variant }: { variant: 'copy' | 'download' | 'getBase64Png' | 'getSvg' }) => {
+const HandleStory = ({ variant }: { variant: 'whenRendered' | 'copy' | 'download' | 'getBase64Png' | 'getSvg' }) => {
   const [loading, setLoading] = useState(false);
   const ref = useRef<ChartHandle>(null);
   const props = useChartProps({ data });
 
   const buttonText: Record<typeof variant, string> = {
+    whenRendered: 'Wait for rendering',
     copy: 'Copy to clipboard',
     download: 'Download PNG',
     getBase64Png: 'Get base64 PNG',
@@ -49,7 +50,7 @@ const HandleStory = ({ variant }: { variant: 'copy' | 'download' | 'getBase64Png
 
   return (
     <div>
-      <Chart {...props} ref={ref} loading={loading}>
+      <Chart {...props} ref={ref} loading={loading} animations={variant === 'whenRendered' ? false : undefined}>
         <Axis position="bottom" baseline ticks />
         <Axis position="left" grid />
         <Line dimension="x" metric="y" color="series" scaleType="linear" />
@@ -68,6 +69,10 @@ const CopyStory: StoryFn<typeof Chart> = (): ReactElement => {
   return <HandleStory variant="copy" />;
 };
 
+const RenderedStory: StoryFn<typeof Chart> = (): ReactElement => {
+  return <HandleStory variant="whenRendered" />;
+};
+
 const DownloadStory: StoryFn<typeof Chart> = (): ReactElement => {
   return <HandleStory variant="download" />;
 };
@@ -84,5 +89,6 @@ const Copy = bindWithProps(CopyStory);
 const Download = bindWithProps(DownloadStory);
 const GetBase64Png = bindWithProps(PngStory);
 const GetSvg = bindWithProps(SvgStory);
+const WhenRendered = bindWithProps(RenderedStory);
 
-export { Copy, Download, GetBase64Png, GetSvg };
+export { Copy, Download, GetBase64Png, GetSvg, WhenRendered };
