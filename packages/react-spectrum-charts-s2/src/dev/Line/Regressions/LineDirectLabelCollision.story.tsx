@@ -65,4 +65,36 @@ DirectLabelLabelCollision.parameters = {
   },
 };
 
-export { DirectLabelLabelCollision };
+const CustomTextTruncationStory: StoryFn<typeof LineDirectLabel> = (args): ReactElement => (
+  <Chart
+    animations={false}
+    width={500}
+    height={300}
+    data={[
+      { x: 2, value: 30, series: 'A', label: 'North America subscription revenue' },
+      { x: 8, value: 40, series: 'A', label: 'North America subscription revenue' },
+      { x: 0, value: 10, series: 'B', label: 'B' },
+      { x: 10, value: 20, series: 'B', label: 'B' },
+    ]}
+  >
+    <Axis position="bottom" />
+    <Axis position="left" />
+    <Line dimension="x" scaleType="linear" color="series">
+      <LineDirectLabel {...args} />
+      <ChartInspect highlightBy="series">{(datum: Record<string, string>) => <div>{datum.label}</div>}</ChartInspect>
+    </Line>
+  </Chart>
+);
+
+const CustomTextTruncation = bindWithProps(CustomTextTruncationStory);
+CustomTextTruncation.args = { textKey: 'label' };
+CustomTextTruncation.parameters = {
+  ...CustomTextTruncation.parameters,
+  controls: { include: ['position', 'textKey', 'prefix'] },
+  regression: {
+    description: 'Custom direct labels ignored the endpoint-based text limit and extended across the plot.',
+    pr: 1125,
+  },
+};
+
+export { DirectLabelLabelCollision, CustomTextTruncation };
