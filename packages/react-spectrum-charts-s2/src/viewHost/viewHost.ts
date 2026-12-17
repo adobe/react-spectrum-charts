@@ -27,10 +27,6 @@ export interface ViewHostInputs {
   height: number;
   /** Called once per new view; a new function rebuilds the view */
   onNewView: (view: View) => void;
-  /** Called after the current update and its layout passes settle */
-  onRenderComplete?: (view: View) => void;
-  /** Reports failures only for the current inputs */
-  onRenderError?: (error: unknown, phase: 'embed' | 'resize') => void;
   /** Values that override the spec's signal initial values */
   signals?: Record<string, unknown>;
   spec: Spec;
@@ -45,6 +41,8 @@ export type UpdateRoute = 'none' | 'deferred' | 'rebuild' | 'incremental' | 'noo
 export interface ViewHost {
   /** Routes new inputs to a rebuild, signal and data updates, a resize, or nothing; equal inputs are a no-op */
   update: (inputs: ViewHostInputs) => UpdateRoute;
+  /** Waits for the latest inputs, including updates requested while waiting */
+  whenRendered: () => Promise<View>;
   /** Finalizes the view and detaches it from the animation ticker */
   destroy: () => void;
 }
@@ -157,43 +155,53 @@ export const createViewHost = (container: HTMLElement, adapter: ViewHostAdapter 
   let active: ActiveView | undefined;
   let latest: ViewHostInputs | undefined;
   let destroyed = false;
+  let pending: Promise<void> | undefined;
+  let finishPending: (() => void) | undefined;
+  let failure: { error: unknown } | undefined;
   // carried across rebuilds so draw-in plays once per host
   let drawInStart: number | undefined;
   // a draw-in that hasn't started yet keeps one hold deadline and one paint fade across rebuilds
   let pendingDrawIn: PendingDrawIn | undefined;
 
-  const reportError = (
-    current: ActiveView,
-    inputs: ViewHostInputs,
-    error: unknown,
-    phase: 'embed' | 'resize'
-  ): void => {
-    if (current.cancelled || latest !== inputs) return;
-    if (inputs.onRenderError) {
-      inputs.onRenderError(error, phase);
-    } else {
-      console.error('Failed to render chart:', error);
-    }
+  const finish = (): void => {
+    pending = undefined;
+    finishPending?.();
+    finishPending = undefined;
+  };
+
+  const begin = (): void => {
+    const previous = finishPending;
+    failure = undefined;
+    pending = new Promise((resolve) => {
+      finishPending = resolve;
+    });
+    previous?.();
   };
 
   const run = (
     current: ActiveView,
-    view: View,
     inputs: ViewHostInputs,
     work: (isCurrent: () => boolean) => void | Promise<void>
   ): void => {
     const perform = async () => {
       if (current.cancelled) return;
       await work(() => !current.cancelled);
-      if (!current.cancelled && latest === inputs) inputs.onRenderComplete?.(view);
+      if (!current.cancelled && latest === inputs) finish();
     };
-    const pending = (current.work ? current.work.then(perform) : perform()).catch((error: unknown) => {
-      reportError(current, inputs, error, 'resize');
-    });
-    current.work = pending;
-    void pending.then(() => {
-      if (current.work === pending) current.work = undefined;
-    });
+    const workPromise = current.work ? current.work.then(perform) : perform();
+    current.work = workPromise;
+    void workPromise.then(
+      () => {
+        if (current.work === workPromise) current.work = undefined;
+      },
+      (error: unknown) => {
+        current.failed = true;
+        if (current.cancelled || (latest !== inputs && current.work !== workPromise)) return;
+        failure = { error };
+        finish();
+        console.error('Failed to render chart:', error);
+      }
+    );
   };
 
   const retire = (): void => {
@@ -250,32 +258,25 @@ export const createViewHost = (container: HTMLElement, adapter: ViewHostAdapter 
     };
     active = next;
 
-    adapter
-      .createView(container, spec, environment, { width, height })
-      .then((view) => {
-        // retired (destroyed or rebuilt) before the view was created, so discard it
-        if (next.cancelled) {
-          adapter.destroyView(view);
-          return;
-        }
-        next.view = view;
-        if (fadeIn) {
-          fadeInFirstPaint(container, pending);
-        }
-        if (animation && isAnimated) {
-          next.detachTicker = animation.attachTicker(view, container, pending?.holdUntil);
-        }
-        inputs.onNewView(view);
-        run(next, view, inputs, (isCurrent) => adapter.startView(view, isCurrent));
-        // inputs that arrived while the view was being created
-        if (latest && latest !== inputs) {
-          update(latest);
-        }
-      })
-      .catch((error: unknown) => {
-        next.failed = true;
-        reportError(next, latest ?? inputs, error, 'embed');
-      });
+    run(next, inputs, async (isCurrent) => {
+      const view = await adapter.createView(container, spec, environment, { width, height });
+      if (next.cancelled) {
+        adapter.destroyView(view);
+        return;
+      }
+      next.view = view;
+      if (fadeIn) {
+        fadeInFirstPaint(container, pending);
+      }
+      if (animation && isAnimated) {
+        next.detachTicker = animation.attachTicker(view, container, pending?.holdUntil);
+      }
+      inputs.onNewView(view);
+      const started = adapter.startView(view, isCurrent);
+      // Queue inputs received during embed behind the initial layout passes.
+      if (latest && latest !== inputs) update(latest);
+      await started;
+    });
   };
 
   const applyIncremental = (current: ActiveView, view: View, inputs: ViewHostInputs, split: SplitSpec): UpdateRoute => {
@@ -286,10 +287,10 @@ export const createViewHost = (container: HTMLElement, adapter: ViewHostAdapter 
     Object.assign(current, { inputs, signalValues: split.signalValues, table: split.table, tableJson });
 
     if (!signals.length && !tableChanged && !resized) {
-      run(current, view, inputs, () => undefined);
+      run(current, inputs, () => undefined);
       return 'noop';
     }
-    run(current, view, inputs, (isCurrent) =>
+    run(current, inputs, (isCurrent) =>
       adapter.updateView(
         view,
         {
@@ -304,30 +305,48 @@ export const createViewHost = (container: HTMLElement, adapter: ViewHostAdapter 
   };
 
   const update = (inputs: ViewHostInputs): UpdateRoute => {
-    latest = inputs;
-    if (destroyed || !inputs.width || !inputs.height) {
+    if (destroyed) {
       return 'none';
     }
-    if (active?.inputs === inputs) {
+    if (latest === inputs && active?.inputs === inputs) {
       return 'noop';
     }
-    const spec = adapter.prepareSpec(inputs.spec, inputs.table, inputs.signals);
-    const split = adapter.splitSpec(spec);
-    if (!active || needsRebuild(adapter, active, inputs, split)) {
-      build(inputs, spec, split);
-      return 'rebuild';
+    latest = inputs;
+    begin();
+    if (!inputs.width || !inputs.height) {
+      return 'none';
     }
-    // applied once the pending view is created
-    if (!active.view) {
-      return 'deferred';
+    try {
+      const spec = adapter.prepareSpec(inputs.spec, inputs.table, inputs.signals);
+      const split = adapter.splitSpec(spec);
+      if (!active || needsRebuild(adapter, active, inputs, split)) {
+        build(inputs, spec, split);
+        return 'rebuild';
+      }
+      if (!active.view) {
+        return 'deferred';
+      }
+      return applyIncremental(active, active.view, inputs, split);
+    } catch (error) {
+      failure = { error };
+      finish();
+      throw error;
     }
-    return applyIncremental(active, active.view, inputs, split);
   };
 
   const destroy = (): void => {
     destroyed = true;
     retire();
+    finish();
   };
 
-  return { update, destroy };
+  const whenRendered = async (): Promise<View> => {
+    while (pending) await pending;
+    if (destroyed) throw new Error('Chart was destroyed before rendering completed.');
+    if (failure) throw failure.error;
+    if (!active?.view) throw new Error('Chart has not rendered.');
+    return active.view;
+  };
+
+  return { update, whenRendered, destroy };
 };
