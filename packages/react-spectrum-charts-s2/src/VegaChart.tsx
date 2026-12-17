@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { FC, useEffect, useMemo, useRef } from 'react';
+import { FC, RefObject, useLayoutEffect, useMemo, useRef } from 'react';
 
 import { Config, Padding, Renderers, Spec, TooltipHandler, View, expressionFunction } from 'vega';
 
@@ -47,10 +47,7 @@ export interface VegaChartProps {
   height: number;
   locale: ChartProps['locale'];
   onNewView: (view: View) => void;
-  renderId?: NonNullable<ChartProps['renderId']>;
-  onRenderStart?: NonNullable<ChartProps['onRenderStart']>;
-  onRenderComplete?: NonNullable<ChartProps['onRenderComplete']>;
-  onRenderError?: NonNullable<ChartProps['onRenderError']>;
+  viewHost?: RefObject<ViewHost | undefined>;
   padding: Padding;
   renderer: Renderers;
   signals?: Record<string, unknown>;
@@ -67,10 +64,7 @@ export const VegaChart: FC<VegaChartProps> = ({
   height,
   locale,
   onNewView,
-  renderId,
-  onRenderStart,
-  onRenderComplete,
-  onRenderError,
+  viewHost,
   padding,
   renderer = 'svg',
   signals,
@@ -79,10 +73,8 @@ export const VegaChart: FC<VegaChartProps> = ({
   width,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const host = useRef<ViewHost | undefined>(undefined);
-  const generation = useRef(0);
-  const callbacks = useRef({ onRenderStart, onRenderComplete, onRenderError });
-  callbacks.current = { onRenderStart, onRenderComplete, onRenderError };
+  const localHost = useRef<ViewHost | undefined>(undefined);
+  const host = viewHost ?? localHost;
 
   // Need to de a deep copy of the data because vega tries to transform the data
   const chartData = useMemo(() => {
@@ -101,7 +93,7 @@ export const VegaChart: FC<VegaChartProps> = ({
 
   useDebugSpec(debug, spec, chartData, width, height, config);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!containerRef.current) {
       return;
     }
@@ -111,12 +103,10 @@ export const VegaChart: FC<VegaChartProps> = ({
       created.destroy();
       host.current = undefined;
     };
-  }, []);
+  }, [host]);
 
   // the host compares what changed and rebuilds the view, updates it in place, resizes it or does nothing
-  useEffect(() => {
-    const event = { generation: ++generation.current, renderId };
-    if (width && height) callbacks.current.onRenderStart?.(event);
+  useLayoutEffect(() => {
     host.current?.update({
       environment: { config, locale, padding, renderer, tooltip },
       height,
@@ -125,18 +115,8 @@ export const VegaChart: FC<VegaChartProps> = ({
       spec,
       table: chartData.table,
       width,
-      onRenderComplete: () => {
-        callbacks.current.onRenderComplete?.(event);
-      },
-      onRenderError: (error, phase) => {
-        if (callbacks.current.onRenderError) {
-          callbacks.current.onRenderError({ ...event, phase, error });
-        } else {
-          console.error('Failed to render chart:', error);
-        }
-      },
     });
-  }, [chartData.table, config, height, locale, onNewView, padding, renderId, renderer, signals, spec, tooltip, width]);
+  }, [chartData.table, config, height, host, locale, onNewView, padding, renderer, signals, spec, tooltip, width]);
 
   return <div ref={containerRef} className="rsc"></div>;
 };

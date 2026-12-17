@@ -81,22 +81,6 @@ before you render one.
 
 ## Size
 
-### Render lifecycle
-
-`renderId` optionally identifies a caller's requested revision. `onRenderStart`
-and `onRenderComplete` receive `{ generation, renderId }`; `generation` increases
-within a mounted chart. Completion waits for embed, view listeners, and both
-asynchronous layout passes. Size-only updates reuse the view. Superseded or
-unmounted work does not emit completion or errors.
-
-`onRenderError` receives `{ generation, renderId, phase, error }`, where `phase`
-is `embed` or `resize`. Without a handler, errors are logged. This includes
-rejected second-pass resize work, not only initial embed failures.
-
-Disable animations when final pixels are required. Completion does not wait for
-application-owned overlays, external fonts/assets, or subsequent interactions;
-callers must coordinate those separately. Zero-sized charts do not complete.
-
 ### Dimensions
 
 `width` is a number of pixels, `auto` (the default) to fill the parent's width, or a percentage of
@@ -240,6 +224,40 @@ chart to export, for example while loading or when there's no data.
 - `getSvg()`: resolves to the chart as an SVG string.
 
 <ChartHandleExample />
+
+### whenRendered
+
+`await chartRef.current.whenRendered()` resolves with the
+[Vega view](https://vega.github.io/vega/docs/api/view/) after the latest committed
+chart inputs and both layout passes finish. It also waits for newer updates or
+replacement views requested while the call is pending. Size-only updates reuse
+the view. Rendering failures reject the promise; a later input update can retry.
+Unmounting rejects pending calls. Calls made while loading or showing an empty
+state reject because there is no chart; zero-sized charts wait for a valid size.
+
+```tsx
+const chartRef = useRef<ChartHandle>(null);
+
+async function exportChart() {
+  try {
+    await chartRef.current!.whenRendered();
+    const svg = await chartRef.current!.getSvg();
+    saveSvg(svg);
+  } catch (error) {
+    showExportError(error);
+  }
+}
+
+<Chart ref={chartRef} data={data} animations={false}>
+  <Line />
+</Chart>;
+```
+
+Call after React commits the inputs you want to capture, not immediately after a
+state setter. This is a one-shot wait, not a subscription: call again after
+changes that require fresh overlay positions. Disable animations for final-pixel
+capture. Fonts, external assets, host-owned overlays, and later interactions
+remain the caller's responsibility.
 
 ## Advanced
 
