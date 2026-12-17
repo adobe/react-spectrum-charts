@@ -281,6 +281,45 @@ describe('Chart', () => {
   });
 
   describe('Handles', () => {
+    test('whenRendered exposes the settled view and waits for updated inputs', async () => {
+      const ref = createRef<ChartHandle>();
+      const { rerender } = render(
+        <Chart data={[{ x: 1, y: 2 }]} ref={ref} width={400} animations={false}>
+          <Line dimension="x" metric="y" scaleType="linear" />
+        </Chart>
+      );
+      const first = await ref.current?.whenRendered();
+      const initialPlotWidth = first?.width() ?? 0;
+      expect(initialPlotWidth).toBeGreaterThan(0);
+      rerender(
+        <Chart data={[{ x: 1, y: 5 }]} ref={ref} width={600} animations={false}>
+          <Line dimension="x" metric="y" scaleType="linear" />
+        </Chart>
+      );
+      const updated = await ref.current?.whenRendered();
+      expect(updated?.width()).toBe(initialPlotWidth + 200);
+      expect(updated?.data('table')).toEqual([expect.objectContaining({ y: 5 })]);
+    });
+
+    test('whenRendered rejects for placeholders and after unmount', async () => {
+      const ref = createRef<ChartHandle>();
+      const { rerender, unmount } = render(
+        <Chart data={data} ref={ref} loading>
+          <Line dimension="x" metric="y" />
+        </Chart>
+      );
+      await expect(ref.current?.whenRendered()).rejects.toThrow('placeholder');
+      rerender(
+        <Chart data={data} ref={ref} width={400} animations={false}>
+          <Line dimension="x" metric="y" />
+        </Chart>
+      );
+      const handle = ref.current;
+      await handle?.whenRendered();
+      unmount();
+      await expect(handle?.whenRendered()).rejects.toThrow('not mounted');
+    });
+
     test('Copy and download resolve/reject', async () => {
       const ref = createRef<ChartHandle>();
       render(

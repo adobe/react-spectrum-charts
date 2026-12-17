@@ -15,13 +15,20 @@ import { View } from 'vega';
 
 import { ChartHandle } from '@spectrum-charts/vega-spec-builder-s2';
 
+import { ViewHost } from '../viewHost/index.js';
+
 interface ChartImperativeHandleProps {
   chartView: RefObject<View | undefined>;
+  viewHost?: RefObject<ViewHost | undefined>;
   title?: string;
 }
 
 export default function useChartImperativeHandle(forwardedRef: Ref<ChartHandle> | undefined, props: ChartImperativeHandleProps) {
   return useImperativeHandle(forwardedRef, () => ({
+    whenRendered: async () => {
+      if (!props.viewHost?.current) throw new Error('Chart is not mounted or is displaying a placeholder.');
+      return props.viewHost.current.whenRendered();
+    },
     copy: () => copy(props),
     download: (customFileName?: string) => download(props, customFileName),
     getBase64Png: () => getBase64Png(props),
