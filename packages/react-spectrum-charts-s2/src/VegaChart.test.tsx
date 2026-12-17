@@ -151,7 +151,7 @@ describe('VegaChart init render cycle', () => {
       const rendered = viewHost.current?.whenRendered().then(complete);
       await waitFor(() => expect(mockRunAsync).toHaveBeenCalledTimes(2));
       expect(complete).not.toHaveBeenCalled();
-      await act(async () => finishSecondPass());
+      await act(() => Promise.resolve(finishSecondPass()));
       await rendered;
       expect(complete).toHaveBeenCalledTimes(1);
     });
@@ -210,7 +210,7 @@ describe('VegaChart init render cycle', () => {
       const { rerender } = render(<VegaChart {...defaultProps} viewHost={viewHost} />);
       const rendered = viewHost.current?.whenRendered();
       rerender(<VegaChart {...defaultProps} width={500} viewHost={viewHost} />);
-      await act(async () => finishEmbed({ view: createMockView() } as unknown as Awaited<ReturnType<typeof embed>>));
+      await act(() => Promise.resolve(finishEmbed({ view: createMockView() } as unknown as Awaited<ReturnType<typeof embed>>)));
       await rendered;
       expect(mockWidth).toHaveBeenLastCalledWith(500);
       expect(mockEmbed).toHaveBeenCalledTimes(1);
@@ -225,7 +225,7 @@ describe('VegaChart init render cycle', () => {
       await waitFor(() => expect(mockRunAsync).toHaveBeenCalledTimes(1));
       rerender(<VegaChart {...defaultProps} width={500} viewHost={viewHost} />);
       const failure = expect(viewHost.current?.whenRendered()).rejects.toThrow('superseded');
-      await act(async () => failResize(new Error('superseded')));
+      await act(() => Promise.resolve(failResize(new Error('superseded'))));
       await failure;
       log.mockRestore();
     });
@@ -243,7 +243,7 @@ describe('VegaChart init render cycle', () => {
       const rendered = viewHost.current?.whenRendered();
       unmount();
       await expect(rendered).rejects.toThrow('destroyed');
-      await act(async () => finishResize());
+      await act(() => Promise.resolve(finishResize()));
       expect(mockRunAsync).toHaveBeenCalledTimes(1);
       expect(view.finalize).toHaveBeenCalledTimes(1);
       expect(viewHost.current).toBeUndefined();
