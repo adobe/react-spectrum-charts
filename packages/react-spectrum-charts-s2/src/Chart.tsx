@@ -30,6 +30,7 @@ import usePrefersReducedMotion from './hooks/usePrefersReducedMotion.js';
 import { useResizeObserver } from './hooks/useResizeObserver.js';
 import { getMessageLocale, useFormatMessage } from './intl/index.js';
 import { ChartProps, RscChartProps } from './types/index.js';
+import { ViewHost } from './viewHost/index.js';
 
 interface PlaceholderContentProps {
   data: ChartData[];
@@ -46,7 +47,7 @@ export const Chart = ({
   ref,
   ...props
 }: ChartProps & {
-  /** Handle for exporting the chart with `copy`, `download`, `getBase64Png` and `getSvg`. */
+  /** Handle for awaiting rendering and exporting the chart. */
   ref?: Ref<ChartHandle>;
 }) => {
   const {
@@ -72,6 +73,7 @@ export const Chart = ({
   const chartId = `rsc-${useId().replace(/:/g, '')}`;
   // The view returned by vega. This is above RscChart so it can be used for downloading and copying to clipboard.
   const chartView = useRef<View | undefined>(undefined);
+  const viewHost = useRef<ViewHost | undefined>(undefined);
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [containerHeight, setContainerHeight] = useState<number>(0);
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -81,7 +83,7 @@ export const Chart = ({
     [otherProps.animationTypes, prefersReducedMotion]
   );
 
-  useChartImperativeHandle(ref, { chartView, title });
+  useChartImperativeHandle(ref, { chartView, viewHost, title });
 
   const containerRef = useResizeObserver<HTMLDivElement>((_target, entry) => {
     if (typeof width !== 'number') {
@@ -142,7 +144,7 @@ export const Chart = ({
           {showPlaceholderContent ? (
             <PlaceholderContent loading={loading} data={data} height={chartHeight} emptyStateText={emptyStateText} />
           ) : (
-            <ChartProvider chartId={chartId} chartView={chartView}>
+            <ChartProvider chartId={chartId} chartView={chartView} viewHost={viewHost}>
               {chartContent}
             </ChartProvider>
           )}
