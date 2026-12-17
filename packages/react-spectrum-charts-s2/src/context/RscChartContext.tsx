@@ -15,6 +15,8 @@ import { Signal, View } from 'vega';
 
 import { Datum, MarkBounds } from '@spectrum-charts/vega-spec-builder-s2';
 
+import { ViewHost } from '../viewHost/index.js';
+
 interface HoveredAxisLabel {
   bounds: MarkBounds;
   content: string;
@@ -23,6 +25,7 @@ interface HoveredAxisLabel {
 interface ChartContextValue {
   // Chart view state
   chartView: RefObject<View | undefined>;
+  viewHost: RefObject<ViewHost | undefined>;
   chartId: string;
 
   // Selection state
@@ -53,9 +56,12 @@ interface ChartProviderProps {
   children: ReactNode;
   chartId: string;
   chartView: RefObject<View | undefined>;
+  viewHost?: RefObject<ViewHost | undefined>;
 }
 
-export const ChartProvider = ({ children, chartId, chartView }: ChartProviderProps) => {
+export const ChartProvider = ({ children, chartId, chartView, viewHost }: ChartProviderProps) => {
+  const localViewHost = useRef<ViewHost | undefined>(undefined);
+  const currentViewHost = viewHost ?? localViewHost;
   const controlledHoveredIdSignal = useRef<Signal | undefined>(undefined);
   const controlledHoveredGroupSignal = useRef<Signal | undefined>(undefined);
   const popoverAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -70,6 +76,7 @@ export const ChartProvider = ({ children, chartId, chartView }: ChartProviderPro
   const value: ChartContextValue = useMemo(
     () => ({
       chartView,
+      viewHost: currentViewHost,
       chartId,
       selectedData,
       selectedDataName,
@@ -83,7 +90,7 @@ export const ChartProvider = ({ children, chartId, chartView }: ChartProviderPro
       hoveredAxisLabel,
       setHoveredAxisLabel,
     }),
-    [chartId, chartView, isPopoverOpen, hoveredAxisLabel]
+    [chartId, chartView, currentViewHost, isPopoverOpen, hoveredAxisLabel]
   );
 
   return <ChartContext.Provider value={value}>{children}</ChartContext.Provider>;

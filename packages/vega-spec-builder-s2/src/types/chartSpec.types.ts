@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data, Spec } from 'vega';
+import { Data, Spec, View } from 'vega';
 
 import { AnimationType } from '@spectrum-charts/core-s2/constants';
 
@@ -43,6 +43,8 @@ export type Opacities = number[] | number[][];
 export type SymbolShapes = ChartSymbolShape[] | ChartSymbolShape[][];
 
 export interface ChartHandle {
+  /** Resolves with the view after the latest chart inputs finish rendering, or rejects if rendering fails. */
+  whenRendered: () => Promise<View>;
   copy: () => Promise<string>;
   download: (customFileName?: string) => Promise<string>;
   getBase64Png: () => Promise<string>;
