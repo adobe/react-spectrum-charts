@@ -14,18 +14,19 @@ import { Data, Legend, Mark, Scale, Signal } from 'vega';
 
 
 
-import { COLOR_SCALE, DEFAULT_COLOR_SCHEME, GROUP_ID, HOVERED_SERIES, LINEAR_COLOR_SCALE, LINE_TYPE_SCALE, OPACITY_SCALE, SERIES_ID, SYMBOL_SHAPE_SCALE, SYMBOL_SIZE_SCALE } from '@spectrum-charts/constants';
+import { COLOR_SCALE, CONTROLLED_HIGHLIGHTED_ITEM, DEFAULT_COLOR_SCHEME, FILTERED_TABLE, GROUP_ID, MARK_ID, HOVERED_SERIES, LINEAR_COLOR_SCALE, LINE_TYPE_SCALE, OPACITY_SCALE, SERIES_ID, SYMBOL_SHAPE_SCALE, SYMBOL_SIZE_SCALE } from '@spectrum-charts/constants';
 import { getColorValue } from '@spectrum-charts/themes';
 
 
 
 import { getTableData } from '../data/dataUtils';
+import { flattenMarks } from '../marks/markUtils';
 import { addFieldToFacetScaleDomain } from '../scale/scaleSpecBuilder';
 import { addHighlightSignalLegendHoverEvents, getGenericValueSignal } from '../signal/signalSpecBuilder';
 import { getLineWidthPixelsFromLineWidth, getPathFromSymbolShape, getStrokeDashFromLineType } from '../specUtils';
 import { ColorFacet, ColorScheme, FacetRef, HighlightedItem, LegendOptions, LegendSpecOptions, LineTypeFacet, LineWidthFacet, ScSpec, SymbolShapeFacet, UserMeta } from '../types';
 import { getFacets, getFacetsFromKeys } from './legendFacetUtils';
-import { setHoverOpacityForMarks } from './legendHighlightUtils';
+import { encodingUsesScale, getCustomEntriesField, getHighlightedEntriesDataName, getHighlightedEntryField, setHoverOpacityForMarks } from './legendHighlightUtils';
 import { Facet, getColumnLayoutExpr, getColumns, getDisplayLabelExpr, getEncodings, getHiddenEntriesFilter, getLabelWidthsData, getPagesExpr, getPagesLabelWidthsData, getRowCappedAggregateData, getSymbolType } from './legendUtils';
 
 
@@ -38,6 +39,7 @@ export const addLegend = produce<
       hiddenSeries?: string[];
       highlightedItem?: HighlightedItem;
       highlightedSeries?: string | number;
+      idKey?: string;
     }
   ]
 >(
@@ -128,6 +130,16 @@ export const addLegend = produce<
 
       // just want the unique fields
       const uniqueFacetFields = [...new Set(ordinalFacets.map((facet) => facet.field))];
+
+      // custom entries are only supported when the legend is driven by a single color facet
+      const colorFacet = ordinalFacets.find((facet) => facet.facetType === COLOR_SCALE)?.field;
+      if (legendOptions.customEntryKey && (uniqueFacetFields.length !== 1 || colorFacet !== uniqueFacetFields[0])) {
+        legendOptions.customEntryKey = undefined;
+      }
+      if (legendOptions.customEntryKey) {
+        // custom entries take the colors after the series colors (colors[seriesCount + i])
+        setColorScaleDomainData(spec.scales, `${name}ColorDomain`);
+      }
 
       spec.data = addData(spec.data ?? [], { ...legendOptions, facets: uniqueFacetFields });
       spec.signals = addSignals(spec.signals ?? [], legendOptions);
@@ -272,11 +284,42 @@ const addScales = produce<Scale[], [LegendSpecOptions]>((scales, { color, lineTy
   addFieldToFacetScaleDomain(scales, SYMBOL_SHAPE_SCALE, symbolShape);
 });
 
-const addMarks = produce<Mark[], [LegendSpecOptions]>((marks, { highlight, keys, name }) => {
+const addMarks = produce<Mark[], [LegendSpecOptions]>((marks, { customEntryKey, highlight, keys, name }) => {
+  if (customEntryKey) {
+    setCustomEntryFillForMarks(marks, name);
+  }
   if (highlight) {
-    setHoverOpacityForMarks(name, marks, keys);
+    setHoverOpacityForMarks(name, marks, keys, false, Boolean(customEntryKey));
   }
 });
+
+/**
+ * Points the color scale domain at the series values followed by the custom entry ids.
+ */
+const setColorScaleDomainData = (scales: Scale[], dataName: string) => {
+  const colorScale = scales.find((scale) => scale.name === COLOR_SCALE);
+  if (colorScale?.domain && typeof colorScale.domain === 'object' && 'data' in colorScale.domain) {
+    colorScale.domain.data = dataName;
+  }
+};
+
+/**
+ * Data points with custom entries are filled with the color of their first (most specific) entry.
+ * Applies to marks filled by the color scale or by a colorOverride field.
+ */
+export const setCustomEntryFillForMarks = (marks: Mark[], legendName: string) => {
+  const entries = `datum.${getCustomEntriesField(legendName)}`;
+  flattenMarks(marks).forEach((mark) => {
+    const fill = mark.encode?.enter?.fill;
+    if (!fill || !mark.encode?.enter) return;
+    const usesDatumColor = !Array.isArray(fill) && 'signal' in fill && fill.signal.startsWith('datum[');
+    if (!encodingUsesScale(fill) && !usesDatumColor) return;
+    mark.encode.enter.fill = [
+      { test: `isArray(${entries}) && length(${entries})`, signal: `scale('${COLOR_SCALE}', ${entries}[0])` },
+      ...(Array.isArray(fill) ? fill : [fill]),
+    ];
+  });
+};
 
 /**
  * Adds a new data set that aggregates the data off of the facet fields
@@ -284,18 +327,23 @@ const addMarks = produce<Mark[], [LegendSpecOptions]>((marks, { highlight, keys,
  * Each unique combination gets joined with a pipe to create a single string to use as legend entries
  */
 export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }]>(
-  (data, { facets, hiddenEntries, keys, name, position, _preferredColumns, _maxRows }) => {
+  (data, { customEntryKey, facets, hiddenEntries, highlightedItem, idKey, keys, name, position, _preferredColumns, _maxRows }) => {
     // expression for combining all the facets into a single key
     const expr = facets.map((facet) => `datum.${facet}`).join(' + " | " + ');
+    // with custom entries, the aggregate is the series entries followed by the custom entries
+    const aggregateSource = customEntryKey ? [`${name}SeriesAggregate`, `${name}CustomAggregate`] : 'table';
+    if (customEntryKey) {
+      addCustomEntryData(data, name, facets[0], customEntryKey);
+      if (highlightedItem !== undefined) {
+        data.push(getHighlightedEntriesData(name, idKey ?? MARK_ID));
+      }
+    }
     data.push(
       {
         name: `${name}Aggregate`,
-        source: 'table',
+        source: aggregateSource,
         transform: [
-          {
-            type: 'aggregate',
-            groupby: facets,
-          },
+          ...(customEntryKey ? [] : [{ type: 'aggregate' as const, groupby: facets }]),
           {
             type: 'formula',
             as: `${name}Entries`,
@@ -343,9 +391,9 @@ export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }
       data.push(
         {
           name: `${name}AggregateAll`,
-          source: 'table',
+          source: aggregateSource,
           transform: [
-            { type: 'aggregate', groupby: facets },
+            ...(customEntryKey ? [] : [{ type: 'aggregate' as const, groupby: facets }]),
             { type: 'formula', as: `${name}Entries`, expr },
           ],
         },
@@ -376,6 +424,87 @@ export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }
     }
   }
 );
+
+/**
+ * Legend entries that represent the rows highlighted with the controlled `highlightedItem` chart prop.
+ * A highlighted row is represented by its most specific (first) custom entry, or by its series if it doesn't have any.
+ */
+const getHighlightedEntriesData = (name: string, idKey: string): Data => {
+  const entriesField = getCustomEntriesField(name);
+  return {
+    name: getHighlightedEntriesDataName(name),
+    source: FILTERED_TABLE,
+    transform: [
+      {
+        type: 'filter',
+        expr: `isArray(${CONTROLLED_HIGHLIGHTED_ITEM}) && indexof(${CONTROLLED_HIGHLIGHTED_ITEM}, datum[${JSON.stringify(idKey)}]) > -1`,
+      },
+      {
+        type: 'formula',
+        as: getHighlightedEntryField(name),
+        expr: `length(datum.${entriesField}) ? datum.${entriesField}[0] : datum.${SERIES_ID}`,
+      },
+      { type: 'aggregate', groupby: [getHighlightedEntryField(name)] },
+    ],
+  };
+};
+
+/**
+ * Adds the data needed for custom legend entries:
+ * - a normalized list of custom entry ids on each table row (a single id or an array of ids, most specific first)
+ * - series and custom aggregates that are combined (series first) into the legend aggregate and color domain
+ * - a filter on the filtered table so rows with any hidden custom entry are not drawn
+ */
+const addCustomEntryData = (data: Data[], name: string, facet: string, customEntryKey: string) => {
+  const key = `datum[${JSON.stringify(customEntryKey)}]`;
+  const entriesField = getCustomEntriesField(name);
+  const entryField = `${name}_customEntry`;
+  const tableData = getTableData(data);
+  tableData.transform = [
+    ...(tableData.transform ?? []),
+    {
+      type: 'formula',
+      as: entriesField,
+      expr: `isArray(${key}) ? ${key} : isValid(${key}) ? [${key}] : []`,
+    },
+  ];
+  data.push(
+    { name: `${name}SeriesAggregate`, source: 'table', transform: [{ type: 'aggregate', groupby: [facet] }] },
+    {
+      name: `${name}CustomAggregate`,
+      source: 'table',
+      transform: [
+        { type: 'filter', expr: `length(datum.${entriesField}) > 0` },
+        { type: 'flatten', fields: [entriesField], as: [entryField] },
+        { type: 'aggregate', groupby: [entryField] },
+        { type: 'formula', as: facet, expr: `datum.${entryField}` },
+      ],
+    },
+    { name: `${name}ColorDomain`, source: [`${name}SeriesAggregate`, `${name}CustomAggregate`] }
+  );
+  // defined before the filtered table so the filtered table can reference it
+  const tableIndex = data.findIndex((d) => d.name === tableData.name);
+  data.splice(tableIndex + 1, 0, {
+    name: `${name}HiddenCustomRows`,
+    source: tableData.name,
+    transform: [
+      { type: 'filter', expr: `length(hiddenSeries) > 0 && length(datum.${entriesField}) > 0` },
+      { type: 'flatten', fields: [entriesField], as: [entryField] },
+      { type: 'filter', expr: `indexof(hiddenSeries, datum.${entryField}) > -1` },
+      { type: 'aggregate', groupby: [MARK_ID] },
+    ],
+  });
+  const filteredTable = data.find((d) => d.name === FILTERED_TABLE);
+  if (filteredTable) {
+    filteredTable.transform = [
+      {
+        type: 'filter',
+        expr: `!length(datum.${entriesField}) || indexof(pluck(data('${name}HiddenCustomRows'), '${MARK_ID}'), datum.${MARK_ID}) === -1`,
+      },
+      ...(filteredTable.transform ?? []),
+    ];
+  }
+};
 
 export const addSignals = produce<Signal[], [LegendSpecOptions]>(
   (signals, { hiddenSeries, highlight, isToggleable, keys, legendLabels, name, position, _preferredColumns, _labelWrap, _maxRows }) => {

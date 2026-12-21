@@ -204,7 +204,7 @@ export function buildSpec({
 
   // copy the spec so we don't mutate the original
   spec = JSON.parse(JSON.stringify(spec));
-  spec.data = addData(spec.data ?? [], { facets: getFacetsFromScales(spec.scales) });
+  spec.data = addData(spec.data ?? [], { facets: getFacetsFromScales(spec.scales), idKey });
 
   // add signals and update marks for controlled highlighting if there isn't a legend with highlight enabled
   if (highlightedSeries) {
@@ -409,14 +409,17 @@ function getPathsFromSymbolShapes(symbolShapes: ChartSymbolShape[]) {
 /**
  * Adds a formula transform to the TABLE data that combines all the facets into a single key
  */
-export const addData = produce<Data[], [{ facets: string[] }]>((data, { facets }) => {
-  data.splice(2, 0, {
+export const addData = produce<Data[], [{ facets: string[]; idKey?: string }]>((data, { facets, idKey = MARK_ID }) => {
+  // insert directly after the FILTERED_TABLE since it is the source (other data sets may be defined before it)
+  const filteredTableIndex = data.findIndex((datum) => datum.name === FILTERED_TABLE);
+  data.splice(filteredTableIndex === -1 ? 2 : filteredTableIndex + 1, 0, {
     name: CONTROLLED_HIGHLIGHTED_TABLE,
     source: FILTERED_TABLE,
     transform: [
       {
         type: 'filter',
-        expr: `isArray(${CONTROLLED_HIGHLIGHTED_ITEM}) && indexof(${CONTROLLED_HIGHLIGHTED_ITEM}, datum.${MARK_ID}) > -1`,
+        // highlightedItem holds idKey values (idKey defaults to MARK_ID)
+        expr: `isArray(${CONTROLLED_HIGHLIGHTED_ITEM}) && indexof(${CONTROLLED_HIGHLIGHTED_ITEM}, datum[${JSON.stringify(idKey)}]) > -1`,
       },
     ],
   });

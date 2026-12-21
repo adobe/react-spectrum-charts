@@ -196,7 +196,7 @@ export const defaultDodgedMark = {
       type: 'band',
     },
   ],
-  encode: { enter: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
+  encode: { update: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
   marks: [defaultBackgroundMark, defaultMark],
 };
 

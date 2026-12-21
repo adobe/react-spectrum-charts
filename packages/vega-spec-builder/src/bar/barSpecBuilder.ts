@@ -164,6 +164,7 @@ export const addSignals = produce<Signal[], [BarSpecOptions]>((signals, options)
     chartTooltips,
     chartPopovers,
     hasOnClick,
+    highlightedItem,
     name,
     paddingRatio,
     paddingOuter: barPaddingOuter,
@@ -177,7 +178,14 @@ export const addSignals = produce<Signal[], [BarSpecOptions]>((signals, options)
     signals.push(getFirstRscSeriesIdSignal(), getLastRscSeriesIdSignal());
   }
 
-  if (!barAnnotations.length && !chartPopovers.length && !chartTooltips.length && !trendlines.length && !hasOnClick) {
+  if (
+    !barAnnotations.length &&
+    !chartPopovers.length &&
+    !chartTooltips.length &&
+    !trendlines.length &&
+    !hasOnClick &&
+    highlightedItem === undefined
+  ) {
     return;
   }
   addHoveredItemSignal(signals, name, undefined, 1, chartTooltips[0]?.excludeDataKeys);

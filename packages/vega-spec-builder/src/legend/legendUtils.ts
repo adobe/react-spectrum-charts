@@ -63,6 +63,11 @@ import {
   SecondaryFacetType,
   UserMeta,
 } from '../types';
+import {
+  getCustomEntriesField,
+  getHighlightedEntriesDataName,
+  getHighlightedEntryField,
+} from './legendHighlightUtils';
 
 export interface Facet {
   facetType: FacetType | SecondaryFacetType;
@@ -319,8 +324,21 @@ const getTooltip = (descriptions: LegendDescription[] | undefined, name: string)
  * @param legendOptions
  * @returns opactiy encoding
  */
+const getHoveredItemHasCustomEntryExpr = (markName: string, legendName: string) => {
+  const entries = `${markName}_${HOVERED_ITEM}.${getCustomEntriesField(legendName)}`;
+  return `isArray(${entries}) && indexof(${entries}, datum.value) > -1`;
+};
+
 export const getOpacityEncoding = (
-  { highlight, highlightedItem, highlightedSeries, keys, chartPopovers, name: legendName }: LegendSpecOptions,
+  {
+    customEntryKey,
+    highlight,
+    highlightedItem,
+    highlightedSeries,
+    keys,
+    chartPopovers,
+    name: legendName,
+  }: LegendSpecOptions,
   userMeta: UserMeta
 ): ProductionRule<NumericValueRef> | undefined => {
   const highlightSignalName = keys?.length ? HIGHLIGHTED_GROUP : CONTROLLED_HIGHLIGHTED_SERIES;
@@ -341,9 +359,14 @@ export const getOpacityEncoding = (
     });
   }
   if (highlightedItem) {
+    // legend entries hold the series id in datum.value
+    // with custom entries, a highlighted item lights only its most specific custom entry (or its series if it has none)
+    const isHighlightedEntry = customEntryKey
+      ? `indexof(pluck(data('${getHighlightedEntriesDataName(legendName)}'), '${getHighlightedEntryField(legendName)}'), datum.value) > -1`
+      : `indexof(pluck(data('${CONTROLLED_HIGHLIGHTED_TABLE}'), '${SERIES_ID}'), datum.value) > -1`;
     rules.push({
       test: `length(data('${CONTROLLED_HIGHLIGHTED_TABLE}'))`,
-      signal: `indexof(pluck(data('${CONTROLLED_HIGHLIGHTED_TABLE}'), '${SERIES_ID}'), datum.${SERIES_ID}) > -1 ? 1 : ${FADE_FACTOR}`,
+      signal: `${isHighlightedEntry} ? 1 : ${FADE_FACTOR}`,
     });
   }
   if (highlightedSeries) {
@@ -355,7 +378,10 @@ export const getOpacityEncoding = (
   for (const markName of userMeta.interactiveMarks || []) {
     rules.push({
       test: `isValid(${markName}_${HOVERED_ITEM})`,
-      signal: `${markName}_${HOVERED_ITEM}.${SERIES_ID} === datum.value ? 1 : ${FADE_FACTOR}`,
+      // a hovered data point with a custom entry highlights both its series entry and its custom entry
+      signal: `${markName}_${HOVERED_ITEM}.${SERIES_ID} === datum.value${
+        customEntryKey ? ` || ${getHoveredItemHasCustomEntryExpr(markName, legendName)}` : ''
+      } ? 1 : ${FADE_FACTOR}`,
     });
   }
 

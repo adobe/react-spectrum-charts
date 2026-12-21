@@ -27,13 +27,36 @@ import { flattenMarks } from '../marks/markUtils';
  * that are already per-series (e.g. trendlines, which facet by series regardless of their own
  * color encoding — a trendline with an overridden literal color still needs to fade on legend hover).
  */
-export const setHoverOpacityForMarks = (legendName: string, marks: Mark[], keys?: string[], controlled = false) => {
+/**
+ * Field added to each table row with the list of custom legend entry ids (see LegendOptions.customEntryKey)
+ */
+export const getCustomEntriesField = (legendName: string) => `${legendName}_customEntries`;
+
+export const getHighlightedEntriesDataName = (legendName: string) => `${legendName}HighlightedEntries`;
+
+export const getHighlightedEntryField = (legendName: string) => `${legendName}_highlightedEntry`;
+
+export const setHoverOpacityForMarks = (
+  legendName: string,
+  marks: Mark[],
+  keys?: string[],
+  controlled = false,
+  hasCustomEntries = false
+) => {
   if (!marks.length) return;
   const flatMarks = flattenMarks(marks);
-  flatMarks.filter(markIsSeriesAware).forEach((mark) => applyLegendOpacityToMark(mark, legendName, keys, controlled));
+  flatMarks
+    .filter(markIsSeriesAware)
+    .forEach((mark) => applyLegendOpacityToMark(mark, legendName, keys, controlled, hasCustomEntries));
 };
 
-const applyLegendOpacityToMark = (mark: Mark, legendName: string, keys?: string[], controlled = false) => {
+const applyLegendOpacityToMark = (
+  mark: Mark,
+  legendName: string,
+  keys?: string[],
+  controlled = false,
+  hasCustomEntries = false
+) => {
   if (!mark.encode) mark.encode = { update: {} };
   if (!mark.encode.update) mark.encode.update = {};
   const { update } = mark.encode;
@@ -55,14 +78,15 @@ const applyLegendOpacityToMark = (mark: Mark, legendName: string, keys?: string[
     return;
   }
 
-  const highlightOpacityRule = getHighlightOpacityRule(legendName, controlled, keys);
+  const highlightOpacityRule = getHighlightOpacityRule(legendName, controlled, keys, hasCustomEntries);
   update.opacity.splice(Math.max(update.opacity.length - 1, 0), 0, highlightOpacityRule);
 };
 
 export const getHighlightOpacityRule = (
   legendName: string,
   controlled: boolean,
-  keys?: string[]
+  keys?: string[],
+  hasCustomEntries = false
 ): { test?: string } & NumericValueRef => {
   if (controlled) {
     return {
@@ -77,9 +101,14 @@ export const getHighlightOpacityRule = (
     };
   }
   const isControlledSeries = `isValid(${CONTROLLED_HIGHLIGHTED_SERIES}) && ${CONTROLLED_HIGHLIGHTED_SERIES} === datum.${SERIES_ID}`;
+  // hovering a custom entry highlights its data points; hovering a series also highlights its custom entries
+  const entries = `datum.${getCustomEntriesField(legendName)}`;
+  const isHoveredCustomEntry = hasCustomEntries
+    ? ` || isArray(${entries}) && indexof(${entries}, ${legendName}_${HOVERED_SERIES}) > -1`
+    : '';
   return {
     test: `isValid(${legendName}_${HOVERED_SERIES})`,
-    signal: `${legendName}_${HOVERED_SERIES} === datum.${SERIES_ID} || ${isControlledSeries} ? 1 : ${FADE_FACTOR}`,
+    signal: `${legendName}_${HOVERED_SERIES} === datum.${SERIES_ID}${isHoveredCustomEntry} || ${isControlledSeries} ? 1 : ${FADE_FACTOR}`,
   };
 };
 

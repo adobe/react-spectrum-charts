@@ -35,6 +35,17 @@ export interface LegendOptions {
   align?: 'start' | 'middle' | 'end';
   /** color or key in the data that is used as the color facet for the symbols */
   color?: ColorFacet;
+  /**
+   * Key in the data that assigns individual data points to custom legend entries.
+   * The value can be a single entry id or an array of entry ids ordered from most to least specific
+   * (e.g. `['Firefox / Windows', 'Firefox group']`). Each unique id gets its own legend entry, appended after the
+   * series entries, without creating a new series (bar positions are unchanged).
+   * Custom entries take the next colors in `colors` after the series, in order of first appearance. A data point is
+   * filled with the color of its first entry, is hidden if its series or any of its entries is hidden, and is
+   * highlighted when its series or any of its entries is hovered. Works with `legendLabels` and `hiddenSeries`.
+   * Values must not collide with series names. Only supported when the legend has a single color facet.
+   */
+  customEntryKey?: string;
   /** series that should be hidden by default (uncontrolled) */
   defaultHiddenSeries?: string[];
   /** descriptions for each of the series */
@@ -124,6 +135,8 @@ export interface LegendSpecOptions extends PartiallyRequired<LegendOptions, Lege
   hiddenSeries: string[];
   highlightedItem?: HighlightedItem;
   highlightedSeries?: string | number;
+  /** Data key with a unique id for each data point (used to match controlled `highlightedItem`) */
+  idKey?: string;
   index: number;
   lineType?: FacetRef<number[]>;
   lineWidth?: FacetRef<number>;

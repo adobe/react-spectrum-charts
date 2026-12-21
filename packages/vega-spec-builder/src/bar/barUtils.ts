@@ -65,10 +65,44 @@ export const isDualMetricAxis = (options: BarSpecOptions) => {
   return Boolean(dualMetricAxis && !isTrellised(options) && type === 'dodged' && !isDodgedAndStacked(options));
 };
 
+/**
+ * Gets the scales for compact dodged bars. Each dimension group's position scale only contains the dodge groups
+ * present in that facet, and its range is shrunk (and centered) so that the bar width matches the width the bars
+ * would have if every dodge group was present.
+ */
+const getCompactDodgedPositionScales = (
+  name: string,
+  dimensionSizeSignal: string,
+  paddingInner: number
+): GroupMark['scales'] => {
+  const allScale = `${name}_allDodgeGroups`;
+  const visibleScale = `${name}_visibleDodgeGroups`;
+  const dodgeGroupField = `${name}_dodgeGroup`;
+  // Vega band step = range / max(1, n - paddingInner) (paddingOuter is 0)
+  const allSteps = `max(1, length(domain('${allScale}')) - ${paddingInner})`;
+  const visibleSteps = `max(1, length(domain('${visibleScale}')) - ${paddingInner})`;
+  const visibleWidth = `(${dimensionSizeSignal} * ${visibleSteps} / ${allSteps})`;
+
+  return [
+    { name: allScale, type: 'band', domain: { data: FILTERED_TABLE, field: dodgeGroupField } },
+    { name: visibleScale, type: 'band', domain: { data: `${name}_facet`, field: dodgeGroupField } },
+    {
+      name: `${name}_position`,
+      type: 'band',
+      range: {
+        signal: `[(${dimensionSizeSignal} - ${visibleWidth}) / 2, (${dimensionSizeSignal} + ${visibleWidth}) / 2]`,
+      },
+      domain: { data: `${name}_facet`, field: dodgeGroupField },
+      paddingInner,
+    },
+  ];
+};
+
 export const getDodgedGroupMark = (options: BarSpecOptions): GroupMark => {
-  const { dimension, groupedPadding, orientation, name, paddingRatio } = options;
+  const { compactDodgedBars, dimension, groupedPadding, orientation, name, paddingRatio } = options;
 
   const { dimensionScaleKey, dimensionAxis, dimensionSizeSignal } = getOrientationProperties(orientation);
+  const paddingInner = groupedPadding ?? paddingRatio;
 
   return {
     name: `${name}_group`,
@@ -81,7 +115,8 @@ export const getDodgedGroupMark = (options: BarSpecOptions): GroupMark => {
       },
     },
     encode: {
-      enter: {
+      // update (not enter) so existing clusters move when the dimension scale changes, e.g. a whole cluster is hidden
+      update: {
         [dimensionAxis]: {
           scale: dimensionScaleKey,
           field: dimension,
@@ -89,17 +124,19 @@ export const getDodgedGroupMark = (options: BarSpecOptions): GroupMark => {
       },
     },
     signals: [{ name: dimensionSizeSignal, update: `bandwidth("${dimensionScaleKey}")` }],
-    scales: [
-      {
-        name: `${name}_position`,
-        type: 'band',
-        range: dimensionSizeSignal,
-        // want to reference the FILTERED_TABLE and not the facet table because we want the bar widths and positioning to be consistent across facets
-        // if we don't do this, the bar widths could be different for the different groups if one of the groups is missing a value
-        domain: { data: FILTERED_TABLE, field: `${name}_dodgeGroup` },
-        paddingInner: groupedPadding ?? paddingRatio,
-      },
-    ],
+    scales: compactDodgedBars
+      ? getCompactDodgedPositionScales(name, dimensionSizeSignal, paddingInner)
+      : [
+          {
+            name: `${name}_position`,
+            type: 'band',
+            range: dimensionSizeSignal,
+            // want to reference the FILTERED_TABLE and not the facet table because we want the bar widths and positioning to be consistent across facets
+            // if we don't do this, the bar widths could be different for the different groups if one of the groups is missing a value
+            domain: { data: FILTERED_TABLE, field: `${name}_dodgeGroup` },
+            paddingInner,
+          },
+        ],
   };
 };
 

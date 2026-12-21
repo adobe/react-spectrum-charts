@@ -555,7 +555,7 @@ describe('barUtils', () => {
   describe('getDodgedGroupMark()', () => {
     test('should retrun group mark', () => {
       expect(getDodgedGroupMark(defaultBarOptions)).toStrictEqual({
-        encode: { enter: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
+        encode: { update: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
         from: { facet: { data: FILTERED_TABLE, groupby: DEFAULT_CATEGORICAL_DIMENSION, name: 'bar0_facet' } },
         name: 'bar0_group',
         scales: [
@@ -574,7 +574,7 @@ describe('barUtils', () => {
     test('uses groupedPadding for paddingInner if it exists', () => {
       const groupedPadding = PADDING_RATIO + 0.1;
       expect(getDodgedGroupMark({ ...defaultBarOptions, groupedPadding })).toStrictEqual({
-        encode: { enter: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
+        encode: { update: { x: { field: DEFAULT_CATEGORICAL_DIMENSION, scale: 'xBand' } } },
         from: { facet: { data: FILTERED_TABLE, groupby: DEFAULT_CATEGORICAL_DIMENSION, name: 'bar0_facet' } },
         name: 'bar0_group',
         scales: [

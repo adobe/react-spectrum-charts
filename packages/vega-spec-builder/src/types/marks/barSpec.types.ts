@@ -38,6 +38,11 @@ export interface BarOptions {
   dimensionDataType?: string;
   /** Whether to scale the last series in the data separately using the secondary metric axis */
   dualMetricAxis?: boolean;
+  /**
+   * Dodged bars only. When true, each dimension group only reserves slots for the bars it actually renders
+   * (e.g. after a series or custom legend entry is hidden), packing and centering them while keeping a consistent bar width.
+   */
+  compactDodgedBars?: boolean;
   /** Sets the inner padding between bars in a group */
   groupedPadding?: number;
   /** `true` if BarProps has an onClick callback. Will add the mouse pointer to the bar on hover. */
