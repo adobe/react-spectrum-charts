@@ -18,7 +18,9 @@ import {
   HOVER_ANIMATING,
   HOVER_ANIM_LAST_CHANGE_DATA,
   HOVER_ANIM_STATE_DATA,
+  HOVER_ANIM_STATE_ROWS,
   HOVER_FRACTION_DATA,
+  HOVER_FRACTION_ROWS,
   HOVER_IDLE_TICKS,
   HOVER_NEUTRAL_TARGET,
   HOVER_SERIES_FRACTION_DATA,
@@ -30,6 +32,7 @@ import {
 } from '@spectrum-charts/core-s2/constants';
 
 import { hasSignalByName } from '../signal/signalSpecBuilder.js';
+import { addAnimationTimerSignal } from './animationTimerUtils.js';
 
 /** One hover condition. expr must evaluate to 1 | 0 | null. */
 export interface HoverMatchRule {
@@ -42,6 +45,7 @@ export interface HoverTargetDataOptions {
   groupby: string[];
   rules: HoverMatchRule[];
   source?: string; // defaults to TABLE
+  formulas?: FormulaTransform[]; // applied after the aggregate, before the rules
 }
 
 /**
@@ -72,9 +76,11 @@ export const getHoverTargetData = ({
   groupby,
   rules,
   source = TABLE,
+  formulas = [],
 }: HoverTargetDataOptions): SourceData => {
   const transforms: (AggregateTransform | FormulaTransform)[] = [
     { type: 'aggregate', groupby: groupby },
+    ...formulas,
     ...rules.map<FormulaTransform>((r) => ({ type: 'formula', as: r.as, expr: r.expr })),
   ];
   const targetExpr =
@@ -86,7 +92,7 @@ export const getHoverTargetData = ({
 
 export interface HoverAnimStateOptions {
   name: string;
-  keys: string[];
+  keys: (string | number)[];
   keyField?: string;
 }
 
@@ -110,9 +116,9 @@ export const getHoverAnimStateData = ({ name, keys, keyField = SERIES_ID }: Hove
  * @returns OnTrigger - the on trigger entry for the hoverable item
  */
 const getOnTriggerEntry = (name: string, i: number): OnTrigger => {
-  const animRef = `data('${name}_${HOVER_ANIM_STATE_DATA}')[${i}]`;
+  const animRef = `${name}_${HOVER_ANIM_STATE_ROWS}[${i}]`;
   const targetSigRef = `${name}_${HOVER_TARGETS}[${i}]`;
-  const fracRef = `(data('${name}_${HOVER_FRACTION_DATA}') || [])[${i}]`;
+  const fracRef = `(${name}_${HOVER_FRACTION_ROWS} || [])[${i}]`;
   const hasChanged = `${targetSigRef} !== ${animRef}.target`;
   const fracExpr = `(${fracRef} || {fraction: 1}).fraction`;
   return {
@@ -123,30 +129,21 @@ const getOnTriggerEntry = (name: string, i: number): OnTrigger => {
 };
 
 /**
- * Calculates the fraction of the animation for each hoverable item, easing quadratically in and out of the transition.
+ * Calculates the eased fraction of the animation for each hoverable item.
  * @param name - the name of the mark
  * @returns SourceData - the source data for the hover fraction data
  */
-export const getHoverFractionData = (name: string): SourceData => {
-  const easedProgress = `datum.progress < 0.5 ? 2 * pow(datum.progress, 2) : 1 - pow(-2 * datum.progress + 2, 2) / 2`;
-
-  return {
-    name: `${name}_${HOVER_FRACTION_DATA}`,
-    source: `${name}_${HOVER_ANIM_STATE_DATA}`,
-    transform: [
-      {
-        type: 'formula',
-        as: 'progress',
-        expr: `datum.target === datum.startValue ? 1 : clamp((${HOVER_ACTIVE_TIMER} - datum.startTime) / (${ANIMATION_HOVER_SPEED} * abs(datum.target - datum.startValue)), 0, 1)`,
-      },
-      {
-        type: 'formula',
-        as: 'fraction',
-        expr: `lerp([datum.startValue, datum.target], ${easedProgress})`,
-      },
-    ],
-  };
-};
+export const getHoverFractionData = (name: string): SourceData => ({
+  name: `${name}_${HOVER_FRACTION_DATA}`,
+  source: `${name}_${HOVER_ANIM_STATE_DATA}`,
+  transform: [
+    {
+      type: 'formula',
+      as: 'fraction',
+      expr: `hoverAnimFraction(datum.startValue, datum.target, datum.startTime, ${HOVER_ACTIVE_TIMER})`,
+    },
+  ],
+});
 
 /**
  * Aggregates a mark's `hoverFractionData` up to one row per series (max fraction) for legend use.
@@ -182,7 +179,18 @@ export const getHoverSeriesFractionData = (name: string, keyField: string = SERI
 export const addHoverAnimLastChangeData = (data: Data[], name: string): void => {
   let lastChangeData = data.find((d) => d.name === HOVER_ANIM_LAST_CHANGE_DATA) as ValuesData | undefined;
   if (!lastChangeData) {
-    lastChangeData = { name: HOVER_ANIM_LAST_CHANGE_DATA, values: [{ lastChange: 0 }], on: [] };
+    lastChangeData = {
+      name: HOVER_ANIM_LAST_CHANGE_DATA,
+      values: [{ lastChange: 0, settled: false }],
+      // settled lets the animation timer's event filter (which can't read signals) stop ticking once the grace tick has run
+      on: [
+        {
+          trigger: HOVER_IDLE_TICKS,
+          modify: `data('${HOVER_ANIM_LAST_CHANGE_DATA}')[0]`,
+          values: `{settled: ${HOVER_IDLE_TICKS} >= 2}`,
+        },
+      ],
+    };
     data.push(lastChangeData);
   }
   if (lastChangeData.on === undefined) {
@@ -191,7 +199,7 @@ export const addHoverAnimLastChangeData = (data: Data[], name: string): void => 
   lastChangeData.on.push({
     trigger: `${name}_${HOVER_TARGETS}`,
     modify: `data('${HOVER_ANIM_LAST_CHANGE_DATA}')[0]`,
-    values: '{lastChange: now()}',
+    values: '{lastChange: now(), settled: false}',
   });
 };
 
@@ -204,11 +212,18 @@ export const addHoverAnimLastChangeData = (data: Data[], name: string): void => 
  * @returns string - the signal for the hover fraction
  */
 export const getHoverFractionSignal = (name: string, keyField: string = SERIES_ID): string => {
-  const fractionData = `data('${name}_${HOVER_FRACTION_DATA}')`;
-  const lookup = `indexof(pluck(${fractionData}, '${keyField}'), datum.${keyField})`;
-  // default to the neutral emphasis level when this datum has no animation row
-  return `(${fractionData}[${lookup}] || {fraction: ${HOVER_NEUTRAL_TARGET}}).fraction`;
+  // falls back to the neutral emphasis level when this datum has no animation row
+  return `hoverFraction(data('${name}_${HOVER_FRACTION_DATA}'), '${keyField}', datum.${keyField}, ${HOVER_NEUTRAL_TARGET})`;
 };
+
+/**
+ * Returns a Vega expression for `datum`'s animated deemphasis opacity.
+ * @param name - the name of the mark
+ * @param keyField - the identity field used to match the animation row (defaults to SERIES_ID)
+ * @returns string
+ */
+export const getHoverDeemphasisOpacitySignal = (name: string, keyField: string = SERIES_ID): string =>
+  `hoverDeemphasisOpacity(data('${name}_${HOVER_FRACTION_DATA}'), '${keyField}', datum.${keyField})`;
 
 /**
  * Reads emphasis level expression (0 = deemphasized, neutral in the middle, 1 = emphasized)
@@ -231,18 +246,22 @@ export const getEmphasisRamp = (fractionExpr: string): string =>
   `clamp((${fractionExpr} - ${HOVER_NEUTRAL_TARGET}) / (1 - ${HOVER_NEUTRAL_TARGET}), 0, 1)`;
 
 /**
+ * Gets the data-only condition that is true while a hover animation (or its grace tick) is pending.
+ * @param clock - vega expression for the current time
+ * @returns string
+ */
+export const getHoverAnimationActiveCondition = (clock: string): string => {
+  const lastChangeRow = `data('${HOVER_ANIM_LAST_CHANGE_DATA}')[0]`;
+  return `!${lastChangeRow}.settled || ${clock} - ${lastChangeRow}.lastChange < ${ANIMATION_HOVER_SPEED + ANIMATION_THROTTLE}`;
+};
+
+/**
  * Adds the hover animation signals to the signals array.
  * @param signals - the signals array to add the hover animation signals to
  * @param name - the name of the mark
  */
 export const addHoverAnimationSignals = (signals: Signal[], name: string): void => {
-  if (!hasSignalByName(signals, ANIMATION_TIMER)) {
-    signals.push({
-      name: ANIMATION_TIMER,
-      value: 0,
-      on: [{ events: { type: 'timer', throttle: ANIMATION_THROTTLE }, update: 'now()' }],
-    });
-  }
+  addAnimationTimerSignal(signals, getHoverAnimationActiveCondition);
   if (!hasSignalByName(signals, HOVER_ANIMATING)) {
     signals.push({
       name: HOVER_ANIMATING,
@@ -275,8 +294,10 @@ export const addHoverAnimationSignals = (signals: Signal[], name: string): void 
     });
   }
 
-  signals.push({
-    name: `${name}_${HOVER_TARGETS}`,
-    update: `pluck(data('${name}_${HOVER_TARGET_DATA}'), 'target')`,
-  });
+  signals.push(
+    { name: `${name}_${HOVER_TARGETS}`, update: `pluck(data('${name}_${HOVER_TARGET_DATA}'), 'target')` },
+    // signal updates are parsed after data, so triggers can read these without referencing unregistered data
+    { name: `${name}_${HOVER_ANIM_STATE_ROWS}`, update: `data('${name}_${HOVER_ANIM_STATE_DATA}')` },
+    { name: `${name}_${HOVER_FRACTION_ROWS}`, update: `data('${name}_${HOVER_FRACTION_DATA}')` }
+  );
 };

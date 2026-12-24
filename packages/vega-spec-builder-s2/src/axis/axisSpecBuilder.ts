@@ -11,7 +11,7 @@
  */
 import deepmerge from 'deepmerge';
 import { produce } from 'immer';
-import { Axis, AxisEncode, Data, GroupMark, Mark, ScaleType, Signal } from 'vega';
+import { Axis, AxisEncode, Data, GroupMark, LinearScale, Mark, ScaleType, Signal, TimeScale } from 'vega';
 
 import {
   COLOR_SCALE,
@@ -57,8 +57,8 @@ import {
   getMatchingInteractiveBarDimensionFields,
 } from './axisLabelHoverUtils.js';
 import {
-  getAxisLabelsEncoding,
   getAxisLabelTooltipRule,
+  getAxisLabelsEncoding,
   getControlledLabelAnchorValues,
   getLabelValue,
 } from './axisLabelUtils.js';
@@ -160,17 +160,25 @@ export const addAxis = produce<ScSpec, [AxisOptions & { colorScheme?: ColorSchem
 
     const dualMetricAxis = spec.signals?.some((signal) => signal.name === 'firstRscSeriesId');
 
-    spec.data = addAxisData(spec.data ?? [], { ...axisOptions, scaleType: scaleType ?? 'linear' });
+    spec.data = addAxisData(spec.data ?? [], { ...axisOptions, scaleType: scaleType ?? 'linear' }, scaleField);
     spec.signals = addAxisSignals(spec.signals ?? [], axisOptions, scaleName);
 
     // set custom range if applicable
     if (range && (scaleType === 'linear' || scaleType === 'time')) {
-      scale.domain = range;
+      let rangeScale = scale;
+      if (
+        dualMetricAxis &&
+        !isTrellisedChart(spec) &&
+        getIsMetricAxis(position, spec.usermeta?.chartOrientation ?? 'vertical')
+      ) {
+        rangeScale = getDualMetricRangeScale(spec, scaleName);
+      }
+      rangeScale.domain = range;
       // don't round values if there's a custom range
-      scale.nice = false;
+      rangeScale.nice = false;
       // if there's a custom range set for linear scale types, we don't want to start the axis at 0
-      if (scaleType === 'linear') {
-        scale.zero = false;
+      if (rangeScale.type === 'linear') {
+        rangeScale.zero = false;
       }
     }
 
@@ -225,6 +233,19 @@ export const addAxis = produce<ScSpec, [AxisOptions & { colorScheme?: ColorSchem
 );
 
 /**
+ * Gets the continuous scale for the current dual metric axis's custom range.
+ */
+function getDualMetricRangeScale(spec: ScSpec, scaleName: string): LinearScale | TimeScale {
+  const { primaryScale, secondaryScale } = getDualAxisScaleNames(scaleName);
+  const rangeScaleName = spec.usermeta?.metricAxisCount ? secondaryScale : primaryScale;
+  const scale = spec.scales?.find((candidate) => candidate.name === rangeScaleName);
+  if (!scale || (scale.type !== 'linear' && scale.type !== 'time')) {
+    throw new Error(`Missing continuous dual metric axis scale: ${rangeScaleName}`);
+  }
+  return scale;
+}
+
+/**
  * For a trellised chart, resolves the trellis group's inner per-panel scale field (distinct from
  * the outer trellis/facet field) when this axis's orientation matches the trellis orientation.
  */
@@ -240,12 +261,14 @@ function getEffectiveScaleField(spec: ScSpec, position: Position, scaleField?: s
   return getScaleField(scale);
 }
 
-export const addAxisData = produce<Data[], [AxisSpecOptions & { scaleType: ScaleType }]>((data, options) => {
-  const axisAnnotations = getAxisAnnotationsFromChildren(options);
-  for (const annotation of axisAnnotations) {
-    addAxisAnnotationData(data, annotation);
+export const addAxisData = produce<Data[], [AxisSpecOptions & { scaleType: ScaleType }, string?]>(
+  (data, options, dimension) => {
+    const axisAnnotations = getAxisAnnotationsFromChildren(options);
+    for (const annotation of axisAnnotations) {
+      addAxisAnnotationData(data, annotation, dimension);
+    }
   }
-});
+);
 
 export const addAxisSignals = produce<Signal[], [AxisSpecOptions, string]>((signals, options, scaleName) => {
   const { name, hasTooltip, labels, position, subLabels, labelOrientation, tooltipText } = options;
@@ -316,18 +339,14 @@ export function applySecondaryMetricAxisEncodings(axis: Axis, interactiveMarks: 
 
   const encodings = {
     labels: {
-      enter: {
-        fill: secondaryAxisFillRules,
-      },
       update: {
+        fill: secondaryAxisFillRules,
         fillOpacity,
       },
     },
     title: {
-      enter: {
-        fill: secondaryAxisFillRules,
-      },
       update: {
+        fill: secondaryAxisFillRules,
         fillOpacity,
       },
     },
@@ -439,73 +458,80 @@ export const addAxes = produce<
       usermeta: UserMeta;
     }
   ]
->((
-  axes,
-  { scaleName, scaleField, opposingScaleType, opposingScaleName, divergingContext, dualMetricAxis, ...axisOptions }
-) => {
-  const newAxes: Axis[] = [];
-  // adds all the trellis axis options if this is a trellis axis
-  axisOptions = { ...axisOptions, ...getTrellisAxisOptions(scaleName) };
-  const { baseline, labelFormat, position } = axisOptions;
+>(
+  (
+    axes,
+    { scaleName, scaleField, opposingScaleType, opposingScaleName, divergingContext, dualMetricAxis, ...axisOptions }
+  ) => {
+    const newAxes: Axis[] = [];
+    // adds all the trellis axis options if this is a trellis axis
+    axisOptions = { ...axisOptions, ...getTrellisAxisOptions(scaleName) };
+    const { baseline, labelFormat, position } = axisOptions;
 
-  if (labelFormat === 'time') {
-    // time axis actually needs two axes. A primary and secondary.
-    newAxes.push(...getTimeAxes(scaleName, axisOptions));
-  } else {
-    buildStandardAxes(newAxes, axisOptions, scaleName, scaleField, dualMetricAxis);
+    if (labelFormat === 'time') {
+      // time axis actually needs two axes. A primary and secondary.
+      newAxes.push(...getTimeAxes(scaleName, axisOptions));
+    } else {
+      buildStandardAxes(newAxes, axisOptions, scaleName, scaleField, dualMetricAxis);
+    }
+
+    // add baseline
+    if (opposingScaleType !== 'linear') {
+      newAxes[0] = setAxisBaseline(newAxes[0], baseline);
+    }
+
+    // moves the dimension axis to the zero line and flips its labels by sign (`divergingContext` only exists for `<Bar diverging>`)
+    if (divergingContext && opposingScaleType === 'linear' && opposingScaleName) {
+      const isNegativeTest = getDivergingTickIsNegativeTest(divergingContext);
+      const offset = getDivergingAxisOffset(position, opposingScaleName);
+      const alignOrBaselineKey = isVerticalAxis(position) ? 'align' : 'baseline';
+      const offsetKey = isVerticalAxis(position) ? 'dx' : 'dy';
+
+      // applies to every axis in the group (e.g. a time axis's primary + secondary rows), using each one's own labelPadding
+      newAxes.forEach((divergingAxis, index) => {
+        const labelPadding = typeof divergingAxis.labelPadding === 'number' ? divergingAxis.labelPadding : undefined;
+
+        // a static enter.dy (e.g. time axis row stacking) would be erased by our update, so fold it in as extraOutwardOffset instead
+        const existingEnterOffset = divergingAxis.encode?.labels?.enter?.[offsetKey];
+        const extraOutwardOffset =
+          existingEnterOffset && typeof existingEnterOffset === 'object' && 'value' in existingEnterOffset
+            ? Number(existingEnterOffset.value)
+            : 0;
+        const divergingLabelEncode = getDivergingLabelEncode(
+          position,
+          isNegativeTest,
+          labelPadding,
+          extraOutwardOffset
+        );
+
+        // merge by priority so an existing align/baseline override wins over diverging's flip, instead of deepmerge concatenating both
+        const existingAlignOrBaseline = divergingAxis.encode?.labels?.update?.[alignOrBaselineKey];
+        const alignOrBaseline = existingAlignOrBaseline
+          ? getPriorityMergedSignal(existingAlignOrBaseline, divergingLabelEncode.update[alignOrBaselineKey])
+          : divergingLabelEncode.update[alignOrBaselineKey];
+
+        const signFlipEncode: AxisEncode = {
+          labels: { update: { ...divergingLabelEncode.update, [alignOrBaselineKey]: alignOrBaseline } },
+        };
+
+        newAxes[index] = {
+          ...divergingAxis,
+          offset,
+          encode: divergingAxis.encode ? deepmerge(divergingAxis.encode, signFlipEncode) : signFlipEncode,
+        };
+      });
+    }
+
+    applyAxisThumbnailEncodings(newAxes, axisOptions, position, divergingContext, opposingScaleType, opposingScaleName);
+
+    const axisAnnotations = getAxisAnnotationsFromChildren(axisOptions);
+    for (const axisAnnotation of axisAnnotations) {
+      addAxisAnnotationAxis(newAxes, axisAnnotation, scaleName);
+    }
+
+    axes.push(...newAxes);
   }
-
-  // add baseline
-  if (opposingScaleType !== 'linear') {
-    newAxes[0] = setAxisBaseline(newAxes[0], baseline);
-  }
-
-  // moves the dimension axis to the zero line and flips its labels by sign (`divergingContext` only exists for `<Bar diverging>`)
-  if (divergingContext && opposingScaleType === 'linear' && opposingScaleName) {
-    const isNegativeTest = getDivergingTickIsNegativeTest(divergingContext);
-    const offset = getDivergingAxisOffset(position, opposingScaleName);
-    const alignOrBaselineKey = isVerticalAxis(position) ? 'align' : 'baseline';
-    const offsetKey = isVerticalAxis(position) ? 'dx' : 'dy';
-
-    // applies to every axis in the group (e.g. a time axis's primary + secondary rows), using each one's own labelPadding
-    newAxes.forEach((divergingAxis, index) => {
-      const labelPadding = typeof divergingAxis.labelPadding === 'number' ? divergingAxis.labelPadding : undefined;
-
-      // a static enter.dy (e.g. time axis row stacking) would be erased by our update, so fold it in as extraOutwardOffset instead
-      const existingEnterOffset = divergingAxis.encode?.labels?.enter?.[offsetKey];
-      const extraOutwardOffset =
-        existingEnterOffset && typeof existingEnterOffset === 'object' && 'value' in existingEnterOffset
-          ? Number(existingEnterOffset.value)
-          : 0;
-      const divergingLabelEncode = getDivergingLabelEncode(position, isNegativeTest, labelPadding, extraOutwardOffset);
-
-      // merge by priority so an existing align/baseline override wins over diverging's flip, instead of deepmerge concatenating both
-      const existingAlignOrBaseline = divergingAxis.encode?.labels?.update?.[alignOrBaselineKey];
-      const alignOrBaseline = existingAlignOrBaseline
-        ? getPriorityMergedSignal(existingAlignOrBaseline, divergingLabelEncode.update[alignOrBaselineKey])
-        : divergingLabelEncode.update[alignOrBaselineKey];
-
-      const signFlipEncode: AxisEncode = {
-        labels: { update: { ...divergingLabelEncode.update, [alignOrBaselineKey]: alignOrBaseline } },
-      };
-
-      newAxes[index] = {
-        ...divergingAxis,
-        offset,
-        encode: divergingAxis.encode ? deepmerge(divergingAxis.encode, signFlipEncode) : signFlipEncode,
-      };
-    });
-  }
-
-  applyAxisThumbnailEncodings(newAxes, axisOptions, position, divergingContext, opposingScaleType, opposingScaleName);
-
-  const axisAnnotations = getAxisAnnotationsFromChildren(axisOptions);
-  for (const axisAnnotation of axisAnnotations) {
-    addAxisAnnotationAxis(newAxes, axisAnnotation, scaleName);
-  }
-
-  axes.push(...newAxes);
-});
+);
 
 /** Split out of `addAxes` to keep cognitive complexity down. */
 function buildStandardAxes(
@@ -590,7 +616,14 @@ function applyAxisLabelEncodings(
   const labels = axisOptions.labels;
   const signalName = `${name}_labels`;
   axis.values = labels.map((label) => getLabelValue(label));
-  const baseEncoding = getAxisLabelsEncoding(labelAlign, labelFontWeight, 'label', labelOrientation, position, signalName);
+  const baseEncoding = getAxisLabelsEncoding(
+    labelAlign,
+    labelFontWeight,
+    'label',
+    labelOrientation,
+    position,
+    signalName
+  );
   const encodingWithOptionalTooltip = hasTooltip
     ? { ...baseEncoding, update: { ...baseEncoding.update, tooltip: getAxisLabelTooltipRule(name) } }
     : baseEncoding;
@@ -699,12 +732,20 @@ export const addAxesMarks = produce<
     }
   ]
 >((marks, options) => {
-  const { baseline, baselineOffset, opposingScaleType, position, scaleField, scaleName, scaleType, usermeta } =
-    options;
+  const { baseline, baselineOffset, opposingScaleType, position, scaleField, scaleName, scaleType, usermeta } = options;
 
   // only add reference lines to linear or time scales
   if (scaleTypeSupportsReferenceLines(scaleType)) {
-    marks.push(...getReferenceLineMarks(options, scaleName));
+    const referenceLineMarks = getReferenceLineMarks(options, scaleName);
+    if (referenceLineMarks.length) {
+      marks.push({
+        name: `${options.name}ReferenceLines`,
+        type: 'group',
+        interactive: false,
+        clip: true,
+        marks: referenceLineMarks,
+      });
+    }
   }
 
   const trellisGroupMark = marks.find((mark) => mark.name?.includes('Trellis')) as GroupMark;

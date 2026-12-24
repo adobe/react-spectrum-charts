@@ -18,14 +18,15 @@ import { ChartColors, Datum } from '@spectrum-charts/vega-spec-builder-s2';
 import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
-import { Scatter } from '../../../pre-alpha/index.js';
+import { Scatter, ScatterSizeLegend } from '../../../lab/index.js';
 import { bindWithProps } from '../../../test-utils/index.js';
 import { ChartProps, ScatterProps } from '../../../types/index.js';
 import { characterData, overlappingPointsData } from '../../data/marioKartData.js';
 import { releaseBugReportsData } from '../scatterData.js';
 
 export default {
-  title: 'React Spectrum Charts 2/Pre-Alpha/Scatter/Features',
+  title: 'React Spectrum Charts 2/Lab/Scatter/Features',
+  tags: ['lab'],
   component: Scatter,
 };
 
@@ -145,13 +146,18 @@ Opacity.args = { ...defaultArgs, opacity: { value: 0.5 } };
 Object.assign(Opacity, { parameters: { controls: { include: ['opacity'] } } });
 
 const Size = bindWithProps(ScatterStory);
-Size.args = { ...defaultArgs, size: 'weight' };
+Size.args = { ...defaultArgs, size: 'weight', children: <ScatterSizeLegend title="Weight" /> };
 Object.assign(Size, { parameters: { controls: { include: ['size'] } } });
 
 // scatter points have no outline by default, so lineWidth is needed to see the stroke
 const Stroke = bindWithProps(ScatterStory);
 Stroke.args = { ...defaultArgs, stroke: { value: 'gray-900' }, lineWidth: { value: 'S' } };
 Object.assign(Stroke, { parameters: { controls: { include: ['stroke'] } } });
+
+// pale points show the auto outline; switch to always or never to compare
+const Outline = bindWithProps(ScatterStory);
+Outline.args = { ...defaultArgs, color: { value: 'yellow-400' }, size: { value: 'L' }, outline: 'auto' };
+Object.assign(Outline, { parameters: { controls: { include: ['outline'] } } });
 
 const ChartInspectStory = bindWithProps(ScatterStory);
 ChartInspectStory.args = { ...defaultArgs, children: <ChartInspect>{characterDialogContent}</ChartInspect> };
@@ -175,6 +181,7 @@ export {
   Opacity,
   Size,
   Stroke,
+  Outline,
   ChartInspectStory as ChartInspect,
   ChartPopoverStory as ChartPopover,
 };

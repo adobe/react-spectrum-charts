@@ -19,7 +19,14 @@ import { action } from 'storybook/actions';
 import { Chart } from '../../../Chart.js';
 import { Axis, ChartInspect, ChartPopover, Legend, Title } from '../../../components/index.js';
 import useChartProps from '../../../hooks/useChartProps.js';
-import { Scatter, ScatterAnnotation, ScatterPath, Trendline, TrendlineAnnotation } from '../../../pre-alpha/index.js';
+import {
+  Scatter,
+  ScatterAnnotation,
+  ScatterPath,
+  ScatterSizeLegend,
+  Trendline,
+  TrendlineAnnotation,
+} from '../../../lab/index.js';
 import { bindWithProps } from '../../../test-utils/index.js';
 import { ScatterProps } from '../../../types/index.js';
 import { ScatterDataPreset, getScatterData } from '../../playgroundData.js';
@@ -62,6 +69,8 @@ interface ScatterPlaygroundArgs extends ScatterProps {
   popoverRightClick: boolean;
   popoverHighlightBy: 'item' | 'series' | 'dimension';
   showAnnotation: boolean;
+  showSizeLegend: boolean;
+  sizeLegendTitle: string;
   annotationTextKey: string;
   annotationAnchor: 'top' | 'bottom' | 'left' | 'right';
   showPath: boolean;
@@ -71,15 +80,15 @@ interface ScatterPlaygroundArgs extends ScatterProps {
   showTrendline: boolean;
   trendlineMethod: 'average' | 'median' | 'linear' | 'exponential' | 'movingAverage-3';
   trendlineColor: string;
-  trendlineWidth: number;
+  trendlineSize: 'auto' | 'XS' | 'S' | 'M' | 'L';
   trendlineDisplayOnHover: boolean;
   showTrendlineAnnotation: boolean;
   trendlineAnnotationPrefix: string;
-  trendlineAnnotationBadge: boolean;
 }
 
 export default {
-  title: 'React Spectrum Charts 2/Pre-Alpha/Scatter/Playground',
+  title: 'React Spectrum Charts 2/Lab/Scatter/Playground',
+  tags: ['lab'],
   component: Scatter,
   argTypes: {
     ...chartArgTypes,
@@ -110,6 +119,8 @@ export default {
       options: [undefined, 'normal', 'multiply', 'screen', 'overlay'],
       table: { category: 'Scatter' },
     },
+    showSizeLegend: { control: 'boolean', table: { category: 'Size legend' } },
+    sizeLegendTitle: { control: 'text', table: { category: 'Size legend' } },
     showAnnotation: { control: 'boolean', table: { category: 'Annotation' } },
     annotationTextKey: { control: 'text', table: { category: 'Annotation' } },
     annotationAnchor: {
@@ -128,11 +139,10 @@ export default {
       table: { category: 'Trendline' },
     },
     trendlineColor: { control: 'color', table: { category: 'Trendline' } },
-    trendlineWidth: { control: { type: 'range', min: 1, max: 8, step: 1 }, table: { category: 'Trendline' } },
+    trendlineSize: { control: 'select', options: ['auto', 'XS', 'S', 'M', 'L'], table: { category: 'Trendline' } },
     trendlineDisplayOnHover: { control: 'boolean', table: { category: 'Trendline' } },
     showTrendlineAnnotation: { control: 'boolean', table: { category: 'Trendline annotation' } },
     trendlineAnnotationPrefix: { control: 'text', table: { category: 'Trendline annotation' } },
-    trendlineAnnotationBadge: { control: 'boolean', table: { category: 'Trendline annotation' } },
   },
 };
 
@@ -163,6 +173,8 @@ const ScatterPlaygroundStory: StoryFn<ScatterPlaygroundArgs> = ({
   popoverRightClick,
   popoverHighlightBy,
   showAnnotation,
+  showSizeLegend,
+  sizeLegendTitle,
   annotationTextKey,
   annotationAnchor,
   showPath,
@@ -172,11 +184,10 @@ const ScatterPlaygroundStory: StoryFn<ScatterPlaygroundArgs> = ({
   showTrendline,
   trendlineMethod,
   trendlineColor,
-  trendlineWidth,
+  trendlineSize,
   trendlineDisplayOnHover,
   showTrendlineAnnotation,
   trendlineAnnotationPrefix,
-  trendlineAnnotationBadge,
   ...scatterProps
 }): ReactElement => {
   const chartProps = useChartProps({ data: getScatterData(dataPreset), height, maxWidth });
@@ -205,6 +216,7 @@ const ScatterPlaygroundStory: StoryFn<ScatterPlaygroundArgs> = ({
             {renderPopoverContent(['name', 'weightClass', 'speedNormal', 'handlingNormal'])}
           </ChartPopover>
         ) : undefined}
+        {showSizeLegend ? <ScatterSizeLegend title={sizeLegendTitle} /> : undefined}
         {showAnnotation ? <ScatterAnnotation textKey={annotationTextKey} anchor={annotationAnchor} /> : undefined}
         {showPath ? (
           <ScatterPath
@@ -219,12 +231,10 @@ const ScatterPlaygroundStory: StoryFn<ScatterPlaygroundArgs> = ({
             color={trendlineColor}
             method={trendlineMethod}
             dimensionExtent={['domain', 'domain']}
-            lineWidth={trendlineWidth}
+            size={trendlineSize === 'auto' ? undefined : trendlineSize}
             displayOnHover={trendlineDisplayOnHover}
           >
-            {showTrendlineAnnotation ? (
-              <TrendlineAnnotation prefix={trendlineAnnotationPrefix} badge={trendlineAnnotationBadge} />
-            ) : undefined}
+            {showTrendlineAnnotation ? <TrendlineAnnotation prefix={trendlineAnnotationPrefix} /> : undefined}
           </Trendline>
         ) : undefined}
       </Scatter>
@@ -259,6 +269,8 @@ Playground.args = {
   axisGrid: true,
   axisBaseline: false,
   showLegend: true,
+  showSizeLegend: true,
+  sizeLegendTitle: 'Size',
   legendPosition: 'bottom',
   legendTitle: 'Weight class',
   legendHighlight: true,
@@ -281,11 +293,10 @@ Playground.args = {
   showTrendline: true,
   trendlineMethod: 'median',
   trendlineColor: 'categorical-200',
-  trendlineWidth: 2,
+  trendlineSize: 'auto',
   trendlineDisplayOnHover: false,
   showTrendlineAnnotation: true,
   trendlineAnnotationPrefix: 'Trend ',
-  trendlineAnnotationBadge: true,
   name: 'scatter0',
   dimension: 'speedNormal',
   metric: 'handlingNormal',

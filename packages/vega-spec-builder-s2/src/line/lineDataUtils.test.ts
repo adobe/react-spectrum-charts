@@ -21,10 +21,60 @@ import {
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
 
-import { getHoverLabelData, getLineHighlightedData, getLineHoverRules, getPrimarySeriesOtherExpr } from './lineDataUtils.js';
+import {
+  getHoverLabelData,
+  getInBoundsHoverData,
+  getInPlotMetricFilter,
+  getLineHighlightedData,
+  getLineHoverRules,
+  getPrimarySeriesOtherExpr,
+} from './lineDataUtils.js';
 import { defaultLineOptions } from './lineTestUtils.js';
 
+describe('getInBoundsHoverData()', () => {
+  test('filters invalid and out-of-bounds metrics without filtering the rendered line data', () => {
+    expect(getInBoundsHoverData(defaultLineOptions, 'filteredTableForInspect')).toEqual({
+      name: 'line0_visibleHoverData',
+      source: 'filteredTableForInspect',
+      transform: [
+        {
+          type: 'filter',
+          expr: 'isValid(datum["value"]) && isFinite(datum["value"]) && inrange(scale(\'yLinear\', datum["value"]), [0, height])',
+        },
+      ],
+    });
+  });
+
+  test('uses the forecast metric and custom metric scale', () => {
+    const data = getInBoundsHoverData(
+      {
+        ...defaultLineOptions,
+        metricAxis: 'customMetric',
+        forecasts: [{ metric: 'forecastValue', start: 5 }],
+      },
+      'filteredTableForInspect'
+    );
+    expect(data.transform?.[0]).toHaveProperty(
+      'expr',
+      expect.stringContaining(`scale('customMetric', datum["line0_effectiveValue"])`)
+    );
+  });
+});
+
+describe('getInPlotMetricFilter()', () => {
+  test('uses the provided metric field', () => {
+    expect(getInPlotMetricFilter(defaultLineOptions, 'other')).toHaveProperty(
+      'expr',
+      'isValid(datum["other"]) && isFinite(datum["other"]) && inrange(scale(\'yLinear\', datum["other"]), [0, height])'
+    );
+  });
+});
+
 describe('getLineHighlightedData()', () => {
+  test('excludes invalid metrics even when their IDs are controlled highlights', () => {
+    const expr = (getLineHighlightedData(defaultLineOptions).transform?.[0] as FilterTransform).expr;
+    expect(expr).toMatch(/^isValid\(datum\["value"\]\) && isFinite\(datum\["value"\]\) && \(/);
+  });
   test('should include select signal if hasPopover', () => {
     const expr = (
       getLineHighlightedData({ ...defaultLineOptions, chartPopovers: [{}] }).transform?.[0] as FilterTransform

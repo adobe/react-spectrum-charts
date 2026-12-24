@@ -80,6 +80,22 @@ Shared packages release independently:
 independently. A package is not versioned or published unless a changeset or a
 required internal dependency update includes it.
 
+## Hotfix releases
+
+When an urgent fix must ship while the release PR on `main` holds unready
+changes, release it from the last published tag instead:
+
+1. Create a base branch named `hotfix-<package>-<version>` (no `/`) from the
+   last release tag. Push it.
+2. Create a fix branch from that base with the fix and a changeset. If the tag
+   predates `hotfix-*` in `.github/workflows/release.yml`, add it there too.
+   Open a PR into the base branch.
+3. Merge the PR in the GitHub UI. The release workflow opens a version PR
+   against the base branch; approve its workflows, rename it, and merge it to
+   publish.
+4. Open a PR to `main` that copies the released versions and changelog entries
+   and deletes the shipped changeset files.
+
 ## Manual recovery
 
 The normal workflow should be used for all releases. If publishing must be

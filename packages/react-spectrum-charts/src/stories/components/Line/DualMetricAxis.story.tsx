@@ -110,6 +110,23 @@ const WithThreeSeriesStory: StoryFn<typeof Line> = (args): ReactElement => {
   );
 };
 
+// Toggle anchorAtZero to compare zero-anchored axes with independent fixed ranges.
+const AxisRangeStory: StoryFn<LineProps & { anchorAtZero: boolean }> = (args): ReactElement => {
+  const { anchorAtZero, ...lineProps } = args;
+  const chartProps = useChartProps({ data: lineDualAxisData, width: 800, height: 600 });
+  return (
+    <Chart {...chartProps}>
+      <Axis position="bottom" labelFormat="time" baseline ticks title="Date" />
+      <Axis position="left" grid ticks title="Downloads" range={anchorAtZero ? undefined : [4000, 7500]} />
+      <Axis position="right" ticks title="Conversion Rate (%)" range={anchorAtZero ? undefined : [2, 4]} />
+      <Line {...lineProps}>
+        <ChartTooltip>{dialogContent}</ChartTooltip>
+      </Line>
+      <Legend title="Metrics" highlight />
+    </Chart>
+  );
+};
+
 const defaultProps: LineProps = {
   dualMetricAxis: true,
   dimension: 'datetime',
@@ -137,5 +154,12 @@ ItemTooltip.args = {
   interactionMode: 'item',
 };
 
-export { Basic, WithThreeSeries, ItemTooltip };
+const AxisRange = bindWithProps(AxisRangeStory);
+AxisRange.args = {
+  ...defaultProps,
+  color: 'series',
+  anchorAtZero: false,
+};
+
+export { Basic, WithThreeSeries, ItemTooltip, AxisRange };
 

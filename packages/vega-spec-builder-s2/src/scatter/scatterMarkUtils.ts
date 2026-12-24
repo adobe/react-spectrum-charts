@@ -12,10 +12,22 @@
 import { produce } from 'immer';
 import { Blend, GroupMark, Mark, NumericValueRef, SymbolMark } from 'vega';
 
-import { DEFAULT_OPACITY_RULE, FADE_FACTOR, FILTERED_TABLE, SELECTED_ITEM } from '@spectrum-charts/core-s2/constants';
+import {
+  DEFAULT_OPACITY_RULE,
+  FADE_FACTOR,
+  FILTERED_TABLE,
+  HOVERED_ITEM,
+  SELECTED_ITEM,
+  SERIES_ID,
+} from '@spectrum-charts/core-s2/constants';
 import { spectrumColors } from '@spectrum-charts/core-s2/tokens';
 
-import { addHoveredItemOpacityRules } from '../chartInspect/chartInspectUtils.js';
+import {
+  addHoveredItemOpacityRules,
+  getControlledHighlightedItemOpacityRule,
+} from '../chartInspect/chartInspectUtils.js';
+import { getRowKeyField } from '../data/rowKeyUtils.js';
+import { fadeInAfterDrawIn } from '../marks/drawInAnimationUtils.js';
 import {
   getColorProductionRule,
   getLineWidthProductionRule,
@@ -31,24 +43,40 @@ import {
 import { getScatterPathMarks } from '../scatterPath/scatterPathUtils.js';
 import { getTrendlineMarks } from '../trendline/index.js';
 import { ScatterSpecOptions, SymbolSizeFacet } from '../types/index.js';
+import {
+  fadeInLabelsAfterScatterDrawIn,
+  getScatterAnimatedOpacity,
+  getScatterDrawInBoundsMark,
+  getScatterDrawInSize,
+  hasTrendlineInspect,
+} from './scatterAnimationUtils.js';
 import { getScatterAnnotationMarks } from './scatterAnnotation/index.js';
+import { getScatterOutlineEncoding } from './scatterOutlineUtils.js';
 
 export const addScatterMarks = produce<Mark[], [ScatterSpecOptions]>((marks, options) => {
-  const { name } = options;
+  const { isDrawInAnimate, name } = options;
+  const annotationMarks = getScatterAnnotationMarks(options);
+  const pathMarks = getScatterPathMarks(options);
+  const trendlineMarks = getTrendlineMarks(options);
+  if (isDrawInAnimate) {
+    fadeInAfterDrawIn(pathMarks);
+    fadeInLabelsAfterScatterDrawIn(annotationMarks);
+  }
 
   const scatterGroup: GroupMark = {
     name: `${name}_group`,
     type: 'group',
     clip: options.clip ?? false,
     marks: [
+      ...(isDrawInAnimate ? [getScatterDrawInBoundsMark(options)] : []),
       getScatterMark(options),
-      ...getScatterAnnotationMarks(options),
+      ...annotationMarks,
       ...getScatterHoverMarks(options),
       ...getScatterSelectMarks(options),
     ],
   };
 
-  marks.push(...getScatterPathMarks(options), scatterGroup, ...getTrendlineMarks(options));
+  marks.push(...pathMarks, scatterGroup, ...trendlineMarks);
 });
 
 /**
@@ -94,6 +122,7 @@ export const getScatterMark = (options: ScatterSpecOptions): SymbolMark => {
   } = options;
 
   const blendEncoding = getBlendEncoding(blend, colorScheme);
+  const sizeRule = getSymbolSizeProductionRule(size);
 
   return {
     name,
@@ -102,19 +131,22 @@ export const getScatterMark = (options: ScatterSpecOptions): SymbolMark => {
     from: {
       data: FILTERED_TABLE,
     },
+    key: getRowKeyField(options),
     encode: {
       enter: {
         ...(blendEncoding && { blend: blendEncoding }),
+        shape: { value: 'circle' },
+        strokeCap: { value: 'round' },
+      },
+      update: {
         fill: getColorProductionRule(color, colorScheme, colorScaleType),
         fillOpacity: getOpacityProductionRule(opacity),
-        shape: { value: 'circle' },
-        size: getSymbolSizeProductionRule(size),
+        size: options.isDrawInAnimate ? getScatterDrawInSize(sizeRule, options) : sizeRule,
         strokeDash: getStrokeDashProductionRule(lineType),
         strokeWidth: getLineWidthProductionRule(lineWidth),
         stroke: getColorProductionRule(stroke ?? color, colorScheme, colorScaleType),
-      },
-      update: {
-        opacity: getOpacity(options),
+        ...getScatterOutlineEncoding(options),
+        opacity: options.isHoverAnimate ? getScatterAnimatedOpacity(options) : getOpacity(options),
         x: getXProductionRule(dimensionScaleType, dimension),
         y: { scale: 'yLinear', field: metric },
       },
@@ -129,11 +161,18 @@ export const getScatterMark = (options: ScatterSpecOptions): SymbolMark => {
  * @returns opacity production rule
  */
 export const getOpacity = (scatterOptions: ScatterSpecOptions): ({ test?: string } & NumericValueRef)[] => {
-  const { highlightedItem, idKey } = scatterOptions;
-  if (!isInteractive(scatterOptions) && highlightedItem === undefined) {
-    return [DEFAULT_OPACITY_RULE];
-  }
+  const { idKey, name } = scatterOptions;
   const rules: ({ test?: string } & NumericValueRef)[] = [];
+  if (hasTrendlineInspect(scatterOptions)) {
+    const hoveredTrendline = `${name}Trendline_${HOVERED_ITEM}`;
+    rules.push({
+      test: `isValid(${hoveredTrendline})`,
+      signal: `${hoveredTrendline}.${SERIES_ID} === datum.${SERIES_ID} ? 1 : ${FADE_FACTOR}`,
+    });
+  }
+  if (!isInteractive(scatterOptions)) {
+    return [...rules, getControlledHighlightedItemOpacityRule(idKey), DEFAULT_OPACITY_RULE];
+  }
   addHoveredItemOpacityRules(rules, scatterOptions);
   if (hasPopover(scatterOptions)) {
     rules.push({
@@ -151,8 +190,8 @@ export const getOpacity = (scatterOptions: ScatterSpecOptions): ({ test?: string
  * @returns Mark[]
  */
 export const getScatterHoverMarks = (scatterOptions: ScatterSpecOptions): Mark[] => {
-  const { dimension, dimensionScaleType, highlightedItem, metric, name } = scatterOptions;
-  if (!isInteractive(scatterOptions) && highlightedItem === undefined) {
+  const { dimension, dimensionScaleType, metric, name } = scatterOptions;
+  if (!isInteractive(scatterOptions)) {
     return [];
   }
 
@@ -178,11 +217,11 @@ const getScatterSelectMarks = (scatterOptions: ScatterSpecOptions): SymbolMark[]
         enter: {
           fill: { value: 'transparent' },
           shape: { value: 'circle' },
-          size: getSelectRingSize(size),
           strokeWidth: { value: 2 },
           stroke: { value: spectrumColors.light['static-blue'] },
         },
         update: {
+          size: getSelectRingSize(size),
           x: getXProductionRule(dimensionScaleType, dimension),
           y: { scale: 'yLinear', field: metric },
         },

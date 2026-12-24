@@ -12,12 +12,13 @@
 
 export * from './barAnnotation.types.js';
 export * from './barDirectLabel.types.js';
-export * from './dountSummary.types.js';
+export * from './donutSummary.types.js';
 export * from './lineForecast.types.js';
 export * from './lineDirectLabel.types.js';
 export * from './linePointAnnotation.types.js';
 export * from './scatterAnnotation.types.js';
 export * from './scatterPath.types.js';
+export * from './scatterSizeLegend.types.js';
 export * from './segmentLabel.types.js';
 export * from './trendline.types.js';
 export * from './trendlineAnnotation.types.js';

@@ -11,6 +11,7 @@
  */
 import {
   CSSProperties,
+  ReactNode,
   Ref,
   RefObject,
   useCallback,
@@ -37,9 +38,10 @@ import { ChartHandle, Datum, Orientation, SimpleData, SymbolSize, getChartConfig
 
 import './Chart.css';
 import { VegaChart } from './VegaChart.js';
-import { DonutDialogContent, getDonutSwatchColor } from './pre-alpha/components/Donut/DonutDialogContent.js';
+import { DonutDialogContent, getDonutSwatchColor } from './components/Donut/DonutDialogContent.js';
+import { LineSeriesList, getLineSeriesRows } from './components/Line/LineSeriesList.js';
 import { Axis } from './components/Axis/index.js';
-import { ChartActionBarDialog } from './components/ChartActionBar/ChartActionBarDialog.js';
+import { ChartActionBarDialog } from './lab/components/ChartActionBar/ChartActionBarDialog.js';
 import { ChartInspect } from './components/ChartInspect/index.js';
 import { Legend } from './components/Legend/index.js';
 import { AxisRegionOptions } from './dataNavigator/buildChartStructure.js';
@@ -148,7 +150,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
 
   useSpecProps(spec);
 
-  const { signals, targetStyle, axisLabelTooltipAnchorStyle, inspectOptions, onNewView } = useChartInteractions(
+  const { signals, targetStyle, axisLabelTooltipAnchorStyle, tooltip, onNewView } = useChartInteractions(
     props,
     sanitizedChildren
   );
@@ -167,12 +169,18 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
   const actionBars = useActionBars(sanitizedChildren);
   const popovers = usePopovers(sanitizedChildren);
 
+  // read from a ref so an inline onVegaViewReady doesn't rebuild the view
+  const latestOnVegaViewReady = useRef(onVegaViewReady);
+  useEffect(() => {
+    latestOnVegaViewReady.current = onVegaViewReady;
+  }, [onVegaViewReady]);
+
   const handleNewView = useCallback(
     (view: VegaView) => {
       onNewView(view);
-      onVegaViewReady?.(view);
+      latestOnVegaViewReady.current?.(view);
     },
-    [onNewView, onVegaViewReady]
+    [onNewView]
   );
 
   const navContainerRef = useRef<HTMLDivElement>(null);
@@ -216,15 +224,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
       | undefined
   )?.title;
   const fieldLabels = useMemo(() => {
-    const titleAt = (position: 'bottom' | 'left') =>
-      (
-        sanitizedChildren.find(
-          (child) =>
-            'displayName' in child.type &&
-            child.type.displayName === Axis.displayName &&
-            (child.props as { position?: string }).position === position
-        )?.props as { title?: string } | undefined
-      )?.title;
+    const titleAt = (position: 'bottom' | 'left') => getAxisTitle(sanitizedChildren, position);
     const isHorizontal = navOrientation === 'horizontal';
     const dimensionTitle = titleAt(isHorizontal ? 'left' : 'bottom');
     const metricTitle = titleAt(isHorizontal ? 'bottom' : 'left');
@@ -251,21 +251,13 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
       return undefined;
     }
     const positions = navOrientation === 'horizontal' ? ['bottom', 'top'] : ['left', 'right'];
-    const titleAtPosition = (position: string) =>
-      (
-        sanitizedChildren.find(
-          (child) =>
-            'displayName' in child.type &&
-            child.type.displayName === Axis.displayName &&
-            (child.props as { position?: string }).position === position
-        )?.props as { title?: string } | undefined
-      )?.title;
+    const titleAtPosition = (position: string) => getAxisTitle(sanitizedChildren, position);
     const primaryTitle = titleAtPosition(positions[0]);
     const secondaryTitle = titleAtPosition(positions[1]);
     if (!primaryTitle && !secondaryTitle) return undefined;
     const seriesOrder = [...new Set((data as SimpleData[]).map((datum) => String(datum[navColor])))];
     if (seriesOrder.length === 0) return undefined;
-    const secondarySeries = seriesOrder[seriesOrder.length - 1];
+    const secondarySeries = seriesOrder.at(-1);
     const labels: Record<string, string> = {};
     for (const series of seriesOrder) {
       const axisTitle = series === secondarySeries ? secondaryTitle : primaryTitle;
@@ -367,7 +359,7 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
           locale={locale}
           padding={padding}
           signals={signals}
-          tooltip={inspectOptions} // legend show/hide relies on this
+          tooltip={tooltip}
           onNewView={handleNewView}
         />
         {accessibleNavigation && navChartType && (
@@ -378,7 +370,6 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
             color={navColor}
             type={navFields?.type}
             colorOverride={navColorOverride}
-            locale={locale == null ? undefined : String(locale)}
             metric={navFields?.metric}
             order={navFields?.order}
             orientation={navOrientation}
@@ -427,6 +418,51 @@ export const RscChart = ({ ref, ...props }: RscChartProps & { ref?: Ref<ChartHan
 };
 RscChart.displayName = 'RscChart';
 
+/**
+ * Gets the built-in content for a Line or Donut popover without children.
+ * @param options
+ * @returns ReactNode
+ */
+const getDefaultPopoverContent = ({
+  activeDatum,
+  colorScheme,
+  idKey,
+  locale,
+  popover,
+  view,
+}: {
+  activeDatum: Datum | null;
+  colorScheme: ChartDialogProps['colorScheme'];
+  idKey: string;
+  locale: ChartDialogProps['locale'];
+  popover: PopoverDetail;
+  view: VegaView | undefined;
+}): ReactNode => {
+  const { defaultDonutContent, defaultLineContent } = popover;
+  if (!activeDatum) return undefined;
+  if (defaultLineContent) {
+    return (
+      <LineSeriesList
+        content={defaultLineContent}
+        datum={activeDatum}
+        locale={locale}
+        rows={getLineSeriesRows(view, defaultLineContent, activeDatum, colorScheme)}
+      />
+    );
+  }
+  if (!defaultDonutContent) return undefined;
+  return (
+    <DonutDialogContent
+      colorKey={defaultDonutContent.colorKey}
+      metricKey={defaultDonutContent.metricKey}
+      percentKey={defaultDonutContent.percentKey}
+      datum={activeDatum}
+      color={getDonutSwatchColor(view, defaultDonutContent, activeDatum, idKey, colorScheme)}
+      locale={locale}
+    />
+  );
+};
+
 const ChartDialog = ({
   popover,
   setIsPopoverOpen,
@@ -458,45 +494,42 @@ const ChartDialog = ({
       onOpenChange?.(open);
       setIsPopoverOpen(open);
 
-      if (chartView.current) {
-        if (open) {
-          if (closeFrame.current !== null) {
-            cancelAnimationFrame(closeFrame.current);
-            closeFrame.current = null;
-          }
-          setRenderDatum(selectedData.current);
-          if (keyboardPopoverComponentName.current === name) {
-            // The popover owns the selected item's outline while open.
-            chartView.current.signal(FOCUSED_ITEM, null);
-            chartView.current.signal(FOCUSED_DIMENSION, null);
-            chartView.current.signal(FOCUSED_REGION, null);
-          }
-        } else {
-          const componentName = selectedDataName.current;
-          const keyboardComponentName = keyboardPopoverComponentName.current;
-          keyboardPopoverComponentName.current = null;
-          const clearSelection = () => {
-            closeFrame.current = null;
-            if (!chartView.current) return;
-            selectedData.current = null;
-            selectedDataName.current = '';
-            if (shouldClearHoverSignalsOnClose(componentName, keyboardComponentName)) {
-              clearHoverSignals(chartView.current, componentName, specSignalNames);
-            }
-            setSelectedSignals({ idKey, selectedData: null, view: chartView.current });
-            chartView.current.run();
-          };
-          // Keyboard navigation needs one frame for focus restoration; mouse popovers retain synchronous cleanup.
-          if (keyboardComponentName === name) {
-            closeFrame.current = requestAnimationFrame(clearSelection);
-          } else {
-            clearSelection();
-          }
+      if (!chartView.current) return;
+      if (open) {
+        if (closeFrame.current !== null) {
+          cancelAnimationFrame(closeFrame.current);
+          closeFrame.current = null;
         }
-        if (open) {
-          setSelectedSignals({ idKey, selectedData: selectedData.current, view: chartView.current });
-          chartView.current.run();
+        setRenderDatum(selectedData.current);
+        if (keyboardPopoverComponentName.current === name) {
+          // The popover owns the selected item's outline while open.
+          chartView.current.signal(FOCUSED_ITEM, null);
+          chartView.current.signal(FOCUSED_DIMENSION, null);
+          chartView.current.signal(FOCUSED_REGION, null);
         }
+        setSelectedSignals({ idKey, selectedData: selectedData.current, view: chartView.current });
+        chartView.current.run();
+        return;
+      }
+      const componentName = selectedDataName.current;
+      const keyboardComponentName = keyboardPopoverComponentName.current;
+      keyboardPopoverComponentName.current = null;
+      const clearSelection = () => {
+        closeFrame.current = null;
+        if (!chartView.current) return;
+        selectedData.current = null;
+        selectedDataName.current = '';
+        if (shouldClearHoverSignalsOnClose(componentName, keyboardComponentName)) {
+          clearHoverSignals(chartView.current, componentName, specSignalNames);
+        }
+        setSelectedSignals({ idKey, selectedData: null, view: chartView.current });
+        chartView.current.run();
+      };
+      // Keyboard navigation needs one frame for focus restoration; mouse popovers retain synchronous cleanup.
+      if (keyboardComponentName === name) {
+        closeFrame.current = requestAnimationFrame(clearSelection);
+      } else {
+        clearSelection();
       }
     },
     [
@@ -514,20 +547,9 @@ const ChartDialog = ({
 
   const close = useCallback(() => handleOpenChange(false), [handleOpenChange]);
   const activeDatum = renderDatum?.[COMPONENT_NAME] === name ? renderDatum : null;
-  const { defaultDonutContent } = popover;
   const content =
-    activeDatum && defaultDonutContent ? (
-      <DonutDialogContent
-        colorKey={defaultDonutContent.colorKey}
-        metricKey={defaultDonutContent.metricKey}
-        percentKey={defaultDonutContent.percentKey}
-        datum={activeDatum}
-        color={getDonutSwatchColor(chartView.current, defaultDonutContent, activeDatum, idKey, colorScheme)}
-        locale={locale}
-      />
-    ) : (
-      activeDatum && children?.(activeDatum, close)
-    );
+    getDefaultPopoverContent({ activeDatum, colorScheme, idKey, locale, popover, view: chartView.current }) ??
+    (activeDatum && children?.(activeDatum, close));
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -579,5 +601,21 @@ const ChartDialog = ({
     </>
   );
 };
+
+/**
+ * Gets the title of the axis child at a position.
+ * @param children
+ * @param position
+ * @returns axis title
+ */
+const getAxisTitle = (children: ReturnType<typeof sanitizeRscChartChildren>, position: string): string | undefined =>
+  (
+    children.find(
+      (child) =>
+        'displayName' in child.type &&
+        child.type.displayName === Axis.displayName &&
+        (child.props as { position?: string }).position === position
+    )?.props as { title?: string } | undefined
+  )?.title;
 
 const toPx = (value: number | 'auto'): string | number => (typeof value === 'number' ? `${value}px` : value);

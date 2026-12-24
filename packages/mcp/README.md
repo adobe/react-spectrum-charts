@@ -4,10 +4,16 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that ex
 
 ## Tools
 
-| Tool            | Description                                            |
-| --------------- | ------------------------------------------------------ |
-| `list_rsc_docs` | Lists all documentation pages with IDs and titles      |
-| `read_rsc_doc`  | Returns full markdown content for a documentation page |
+| Tool                     | Description                                                       |
+| ------------------------ | ----------------------------------------------------------------- |
+| `list_rsc_docs`          | Lists all documentation pages with IDs and titles                 |
+| `read_rsc_doc`           | Returns full markdown content for a documentation page            |
+| `list_design_tokens`     | Lists Spectrum 2 design token categories                          |
+| `read_design_tokens`     | Returns the token values for a category                           |
+| `list_design_guidelines` | Lists Spectrum 2 chart design guideline pages                     |
+| `read_design_guideline`  | Returns the design guidelines for a chart or component            |
+| `list_chart_features`    | Lists engine-agnostic chart features                              |
+| `read_chart_feature`     | Returns full detail for a chart feature                           |
 
 ## Setup
 

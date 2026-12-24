@@ -30,30 +30,32 @@ import {
   AxisThumbnail,
   Bar,
   BarDirectLabel,
-  ChartActionBar,
   ChartInspect,
   ChartPopover,
+  Donut,
+  DonutSummary,
   Legend,
   Line,
   LineDirectLabel,
   LineForecast,
   LinePointAnnotation,
   ReferenceLine,
+  SegmentLabel,
   Title,
 } from '../components/index.js';
 import {
   Area,
   Bullet,
+  ChartActionBar,
   Combo,
-  Donut,
-  DonutSummary,
+  Histogram,
   Scatter,
   ScatterAnnotation,
   ScatterPath,
-  SegmentLabel,
+  ScatterSizeLegend,
   Trendline,
   TrendlineAnnotation,
-} from '../pre-alpha/index.js';
+} from '../lab/index.js';
 import {
   AreaElement,
   AxisChildElement,
@@ -70,6 +72,7 @@ import {
   ComboElement,
   DonutElement,
   DonutSummaryElement,
+  HistogramElement,
   LegendElement,
   LineForecastElement,
   LineDirectLabelElement,
@@ -77,6 +80,7 @@ import {
   ScatterAnnotationElement,
   ScatterElement,
   ScatterPathElement,
+  ScatterSizeLegendElement,
   SegmentLabelElement,
   TitleElement,
   TrendlineAnnotationElement,
@@ -93,6 +97,7 @@ type MarkChildElement =
   | LineDirectLabelElement
   | ScatterAnnotationElement
   | ScatterPathElement
+  | ScatterSizeLegendElement
   | SegmentLabelElement
   | TrendlineAnnotationElement
   | TrendlineElement;
@@ -104,6 +109,7 @@ type RscElement =
   | BulletElement
   | ComboElement
   | DonutElement
+  | HistogramElement
   | LegendElement
   | LineElement
   | ScatterElement
@@ -118,6 +124,7 @@ type ElementCounts = {
   bullet: number;
   combo: number;
   donut: number;
+  histogram: number;
   legend: number;
   line: number;
   scatter: number;
@@ -157,6 +164,7 @@ export const sanitizeChildren = (children: unknown): (ChartChildElement | MarkCh
     Combo.displayName,
     Donut.displayName,
     DonutSummary.displayName,
+    Histogram.displayName,
     Legend.displayName,
     Line.displayName,
     LineDirectLabel.displayName,
@@ -166,6 +174,7 @@ export const sanitizeChildren = (children: unknown): (ChartChildElement | MarkCh
     Scatter.displayName,
     ScatterAnnotation.displayName,
     ScatterPath.displayName,
+    ScatterSizeLegend.displayName,
     SegmentLabel.displayName,
     Title.displayName,
     Trendline.displayName,
@@ -187,6 +196,7 @@ export const sanitizeRscChartChildren = (children: unknown): ChartChildElement[]
     Bullet.displayName,
     Combo.displayName,
     Donut.displayName,
+    Histogram.displayName,
     Legend.displayName,
     Line.displayName,
     Scatter.displayName,
@@ -208,6 +218,7 @@ export const sanitizeMarkChildren = (children: unknown): MarkChildElement[] => {
     LineDirectLabel.displayName,
     ScatterAnnotation.displayName,
     ScatterPath.displayName,
+    ScatterSizeLegend.displayName,
     SegmentLabel.displayName,
     Trendline.displayName,
     TrendlineAnnotation.displayName,
@@ -284,7 +295,7 @@ export function getElement(
  */
 export const getAllMarkElements = (
   target: unknown,
-  source: typeof Bar | typeof Donut | typeof Line,
+  source: typeof Bar | typeof Donut | typeof Histogram | typeof Line | typeof Scatter,
   elements: MappedElement[] = [],
   name: string = '',
   parent?: string
@@ -402,6 +413,9 @@ const getElementName = (element: unknown, elementCounts: ElementCounts) => {
     case Donut.displayName:
       elementCounts.donut++;
       return getComponentName(element as DonutElement, `donut${elementCounts.donut}`);
+    case Histogram.displayName:
+      elementCounts.histogram++;
+      return getComponentName(element as HistogramElement, `histogram${elementCounts.histogram}`);
     case Legend.displayName:
       elementCounts.legend++;
       return getComponentName(element as LegendElement, `legend${elementCounts.legend}`);
@@ -433,6 +447,7 @@ const initElementCounts = (): ElementCounts => ({
   bullet: -1,
   combo: -1,
   donut: -1,
+  histogram: -1,
   legend: -1,
   line: -1,
   scatter: -1,

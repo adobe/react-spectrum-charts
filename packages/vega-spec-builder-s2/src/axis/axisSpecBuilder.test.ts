@@ -9,24 +9,40 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Axis, ColorValueRef, GroupMark, NumericValueRef, ProductionRule, Scale, LinearScale, Signal, TextValueRef } from 'vega';
+import {
+  Axis,
+  ColorValueRef,
+  GroupMark,
+  LinearScale,
+  NumericValueRef,
+  ProductionRule,
+  Scale,
+  Signal,
+  TextValueRef,
+  View,
+  expressionFunction,
+  parse,
+} from 'vega';
 
 import {
   COLOR_SCALE,
   DEFAULT_COLOR_SCHEME,
+  DEFAULT_FONT_COLOR,
   DEFAULT_LABEL_FONT_WEIGHT,
   FADE_FACTOR,
   FILTERED_TABLE,
+  FIRST_RSC_SERIES_ID,
   HOVERED_ITEM,
   LAST_RSC_SERIES_ID,
-  FIRST_RSC_SERIES_ID,
-  SERIES_ID,
-  DEFAULT_FONT_COLOR,
   MIN_THUMBNAIL_SIZE,
+  SERIES_ID,
+  TABLE,
 } from '@spectrum-charts/core-s2/constants';
 import { spectrum2Colors } from '@spectrum-charts/core-s2/tokens';
 
-import { SubLabel } from '../types/index.js';
+import { buildSpec } from '../chartSpecBuilder.js';
+import { getExpressionFunctions } from '../expressionFunctions/index.js';
+import { ReferenceLineOptions, SubLabel } from '../types/index.js';
 import {
   addAxes,
   addAxesMarks,
@@ -205,6 +221,7 @@ describe('Spec builder, Axis', () => {
               scale: 'yLinear',
               labelAlign: 'right',
               labelBaseline: 'middle',
+              tickCount: { signal: 'clamp(ceil(height/100), 2, 10)' },
             },
           ],
           signals: [],
@@ -225,6 +242,7 @@ describe('Spec builder, Axis', () => {
               scale: 'yLinear',
               labelAlign: 'right',
               labelBaseline: 'middle',
+              tickCount: { signal: 'clamp(ceil(height/100), 2, 10)' },
               encode: {
                 labels: {
                   interactive: false,
@@ -259,10 +277,8 @@ describe('Spec builder, Axis', () => {
         });
       });
       test('zero should default to true if no custom range is set', () => {
-        const resultScales = addAxis(
-          { usermeta: {}, scales: defaultLinearScales },
-          { position: 'bottom' }
-        ).scales as LinearScale[];
+        const resultScales = addAxis({ usermeta: {}, scales: defaultLinearScales }, { position: 'bottom' })
+          .scales as LinearScale[];
 
         expect(resultScales?.at(0)?.zero).toEqual(true);
         expect(resultScales?.at(1)?.zero).toEqual(true);
@@ -283,7 +299,103 @@ describe('Spec builder, Axis', () => {
 
         expect(resultScales?.at(1)?.domain).toEqual([0, 100]);
       });
-      test('custom X range that doesn\'t start at 0', () => {
+      test('keeps independent dual-axis ranges and plotted coordinates through initial layout and resize', async () => {
+        Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+        expressionFunction('rscContainerWidth', (width: number) => width);
+        const data = [
+          { datetime: Date.UTC(2026, 0, 1), series: 'A', value: 10 },
+          { datetime: Date.UTC(2026, 0, 2), series: 'A', value: 20 },
+          { datetime: Date.UTC(2026, 0, 1), series: 'B', value: 1000 },
+          { datetime: Date.UTC(2026, 0, 2), series: 'B', value: 2000 },
+          { datetime: Date.UTC(2026, 0, 3), series: 'A', value: 30 },
+          { datetime: Date.UTC(2026, 0, 3), series: 'B', value: 4000 },
+        ];
+        const spec = buildSpec({
+          data,
+          axes: [
+            { position: 'left', range: [5, 25] },
+            { position: 'right', range: [0, 3000] },
+            { position: 'bottom', labelFormat: 'time' },
+          ],
+          marks: [
+            {
+              markType: 'line',
+              name: 'testLine',
+              color: 'series',
+              dualMetricAxis: true,
+              staticPoint: 'marked',
+              chartInspects: [{}],
+            },
+          ],
+        });
+        const view = new View(parse(spec), { renderer: 'none' }).insert(
+          TABLE,
+          data.map((point) => ({ ...point, marked: true }))
+        );
+        try {
+          await view.runAsync();
+          for (const [width, height] of [
+            [400, 240],
+            [600, 320],
+          ]) {
+            await view.width(width).height(height).resize().runAsync();
+            await view.runAsync();
+            expect(view.scale('yLinearPrimary').domain()).toEqual([5, 25]);
+            expect(view.scale('yLinearSecondary').domain()).toEqual([0, 3000]);
+            const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+            const paths = [...svg.querySelectorAll('.testLine path')].map((path) => path.getAttribute('d'));
+            expect(svg.querySelector('.testLine_group')?.getAttribute('clip-path')).toMatch(/^url\(#/);
+            expect(
+              view
+                .data('testLine_visibleHoverData')
+                .map((point) => point.value)
+                .sort((a, b) => a - b)
+            ).toEqual([10, 20, 1000, 2000]);
+            expect(paths).toHaveLength(2);
+            expect(Number(paths[0]?.match(/^M0,([^L]+)/)?.[1])).toBeCloseTo(view.scale('yLinearPrimary')(10), 3);
+            expect(Number(paths[1]?.match(/^M0,([^L]+)/)?.[1])).toBeCloseTo(view.scale('yLinearSecondary')(1000), 3);
+            const point = svg.querySelector('.testLine_staticPoints path')?.getAttribute('transform');
+            expect(Number(point?.match(/^translate\(0,([^)]+)/)?.[1])).toBeCloseTo(view.scale('yLinearPrimary')(10), 3);
+            expect(paths.every((path) => !path?.includes('NaN'))).toBe(true);
+          }
+        } finally {
+          view.finalize();
+        }
+      });
+      test.each<{ name: string; scales: Scale[] }>([
+        { name: 'missing', scales: [] },
+        {
+          name: 'non-continuous',
+          scales: [{ name: 'yLinearPrimary', type: 'point', range: 'height', domain: [0, 1] }],
+        },
+      ])('rejects a $name dual metric range scale', ({ scales }) => {
+        expect(() =>
+          addAxis(
+            {
+              usermeta: {},
+              signals: [{ name: FIRST_RSC_SERIES_ID, value: 'A' }],
+              scales: [...defaultLinearScales, ...scales],
+            },
+            { position: 'left', range: [10, 100] }
+          )
+        ).toThrow('Missing continuous dual metric axis scale: yLinearPrimary');
+      });
+      test('applies a dual metric time range without linear-only zero configuration', () => {
+        const range: [number, number] = [Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 3)];
+        const result = addAxis(
+          {
+            usermeta: {},
+            signals: [{ name: FIRST_RSC_SERIES_ID, value: 'A' }],
+            scales: [...defaultLinearScales, { name: 'yLinearPrimary', type: 'time', range: 'height', domain: [0, 1] }],
+          },
+          { position: 'left', range }
+        );
+        const rangeScale = result.scales?.find(({ name }) => name === 'yLinearPrimary');
+        expect(rangeScale).toMatchObject({ type: 'time', domain: range, nice: false });
+        expect(rangeScale).not.toHaveProperty('zero');
+        expect(result.scales?.find(({ name }) => name === 'yLinear')).toEqual(defaultLinearScales.at(1));
+      });
+      test("custom X range that doesn't start at 0", () => {
         const resultScales = addAxis(
           { usermeta: {}, scales: defaultLinearScales },
           { position: 'bottom', range: [10, 100] }
@@ -292,7 +404,7 @@ describe('Spec builder, Axis', () => {
         expect(resultScales?.at(0)?.domain).toEqual([10, 100]);
         expect(resultScales?.at(0)?.zero).toEqual(false);
       });
-      test('custom Y range that doesn\'t start at 0', () => {
+      test("custom Y range that doesn't start at 0", () => {
         const resultScales = addAxis(
           { usermeta: {}, scales: defaultLinearScales },
           { position: 'bottom', range: [100, 1000] }
@@ -455,7 +567,7 @@ describe('Spec builder, Axis', () => {
           scaleName: 'yLinear',
           scaleType: 'linear',
           usermeta: { metricAxisCount: 1 },
-        })[0].encode?.labels?.enter?.fill;
+        })[0].encode?.labels?.update?.fill;
         expect(labelFillEncoding).toHaveLength(1);
         expect(labelFillEncoding?.[0]).toEqual({ signal: "scale('color', lastRscSeriesId)" });
       });
@@ -485,7 +597,7 @@ describe('Spec builder, Axis', () => {
           scaleType: 'linear',
           subLabels: defaultSubLabels,
           usermeta: { metricAxisCount: 1 },
-        })[1].encode?.labels?.enter?.fill;
+        })[1].encode?.labels?.update?.fill;
         expect(labelFillEncoding).toHaveLength(1);
         expect(labelFillEncoding?.[0]).toEqual({ signal: "scale('color', lastRscSeriesId)" });
       });
@@ -796,7 +908,10 @@ describe('Spec builder, Axis', () => {
           usermeta: {},
         });
 
-        const hideThumbnailCondition = { test: `testAxisAxisThumbnail0ThumbnailSize < ${MIN_THUMBNAIL_SIZE}`, value: 0 };
+        const hideThumbnailCondition = {
+          test: `testAxisAxisThumbnail0ThumbnailSize < ${MIN_THUMBNAIL_SIZE}`,
+          value: 0,
+        };
         const expectedDy = [hideThumbnailCondition, { signal: `testAxisAxisThumbnail0ThumbnailSize` }];
 
         expect(axes).toHaveLength(2);
@@ -820,29 +935,28 @@ describe('Spec builder, Axis', () => {
         usermeta: {},
       })[0].encode?.labels?.update?.text as ProductionRule<TextValueRef>;
       // S2: no label-hiding test is prepended for reference lines
-      const hasHidingRule = Array.isArray(labelTextEncoding) &&
+      const hasHidingRule =
+        Array.isArray(labelTextEncoding) &&
         labelTextEncoding.some(
-          (rule) => typeof (rule as { test?: string }).test === 'string' &&
-            (rule as { test: string }).test.includes('scale(')
+          (rule) =>
+            typeof (rule as { test?: string }).test === 'string' && (rule as { test: string }).test.includes('scale(')
         );
       expect(hasHidingRule).toBe(false);
     });
     test('should NOT add label-hiding rules for multiple reference lines (S2 spec: no axis label hiding)', () => {
       const labelTextEncoding = addAxes([], {
         ...defaultAxisOptions,
-        referenceLines: [
-          { value: 10 },
-          { value: 15 },
-        ],
+        referenceLines: [{ value: 10 }, { value: 15 }],
         scaleName: 'xLinear',
         scaleType: 'linear',
         usermeta: {},
       })[0].encode?.labels?.update?.text as ProductionRule<TextValueRef>;
 
-      const hasHidingRule = Array.isArray(labelTextEncoding) &&
+      const hasHidingRule =
+        Array.isArray(labelTextEncoding) &&
         labelTextEncoding.some(
-          (rule) => typeof (rule as { test?: string }).test === 'string' &&
-            (rule as { test: string }).test.includes('scale(')
+          (rule) =>
+            typeof (rule as { test?: string }).test === 'string' && (rule as { test: string }).test.includes('scale(')
         );
       expect(hasHidingRule).toBe(false);
     });
@@ -886,6 +1000,116 @@ describe('Spec builder, Axis', () => {
   });
 
   describe('addAxesMarks()', () => {
+    test('out-of-range references do not change plot layout through hover and resize', async () => {
+      Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', (width: number) => width);
+      const data = [
+        { datetime: Date.UTC(2026, 0, 1), series: 'A', value: -1200 },
+        { datetime: Date.UTC(2026, 0, 2), series: 'A', value: 1400 },
+        { datetime: Date.UTC(2026, 0, 1), series: 'B', value: -300 },
+        { datetime: Date.UTC(2026, 0, 2), series: 'B', value: 480 },
+      ];
+      const createView = (referenceLines: ReferenceLineOptions[]) => {
+        const spec = buildSpec({
+          data,
+          axes: [
+            { position: 'left', referenceLines },
+            { position: 'bottom', labelFormat: 'time' },
+          ],
+          marks: [{ markType: 'line', name: 'testLine', color: 'series', chartInspects: [{}] }],
+          legends: [{ highlight: true }],
+        });
+        spec.autosize = { type: 'fit', contains: 'padding' };
+        return new View(parse(spec), { renderer: 'none' }).width(360).height(216).insert(TABLE, data);
+      };
+      const baseline = createView([]);
+      const view = createView([
+        { value: 4000, label: 'Above range' },
+        { value: -4000, label: 'Below range' },
+        { value: -600, label: 'In range', secondary: true },
+      ]);
+
+      try {
+        await baseline.runAsync();
+        await view.runAsync();
+        const assertLayout = async () => {
+          expect(view.width()).toBe(baseline.width());
+          expect(view.height()).toBe(baseline.height());
+          expect(view.height()).toBeGreaterThan(100);
+          expect(view.scale('yLinear').domain()).toEqual(baseline.scale('yLinear').domain());
+
+          const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+          const group = svg.querySelector('.axis0ReferenceLines');
+          expect(group).not.toBeNull();
+          const clipPath = group?.getAttribute('clip-path');
+          expect(clipPath).toMatch(/^url\(#.+\)$/);
+          const clipId = clipPath?.slice(5, -1);
+          const rect = svg.getElementById(clipId ?? '')?.querySelector('rect');
+          expect(Number(rect?.getAttribute('width'))).toBe(view.width());
+          expect(Number(rect?.getAttribute('height'))).toBe(view.height());
+          expect(group?.querySelector('.axis0ReferenceLine2 line')?.getAttribute('transform')).toBe(
+            `translate(0,${view.scale('yLinear')(-600)})`
+          );
+          expect(group?.querySelector('.axis0ReferenceLine2_label text')?.getAttribute('transform')).toEqual(
+            expect.stringContaining(`translate(${view.width()},`)
+          );
+        };
+
+        await assertLayout();
+        await view.signal('testLine_hoveredItem', view.data(FILTERED_TABLE)[0]).runAsync();
+        await assertLayout();
+        await view.signal('testLine_hoveredItem', null).runAsync();
+        await assertLayout();
+        await view.signal('legend0_hoveredSeries', 'A').runAsync();
+        await assertLayout();
+        await view.signal('legend0_hoveredSeries', null).runAsync();
+        await assertLayout();
+        await baseline.width(480).height(288).resize().runAsync();
+        await view.width(480).height(288).resize().runAsync();
+        await assertLayout();
+      } finally {
+        baseline.finalize();
+        view.finalize();
+      }
+    });
+
+    test('clips reference rules, caps, and labels together inside the plot', () => {
+      const marks = addAxesMarks([], {
+        ...defaultAxisOptions,
+        position: 'left',
+        referenceLines: [{ value: 4000, label: 'Goal' }],
+        scaleName: 'yLinear',
+        usermeta: {},
+      });
+
+      expect(marks).toHaveLength(1);
+      expect(marks[0]).toHaveProperty('name', 'axis0ReferenceLines');
+      expect(marks[0]).toHaveProperty('type', 'group');
+      expect(marks[0]).toHaveProperty('interactive', false);
+      expect(marks[0]).toHaveProperty('clip', true);
+      expect(marks[0]).toHaveProperty(
+        'marks',
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'axis0ReferenceLine0', type: 'rule' }),
+          expect.objectContaining({ name: 'axis0ReferenceLine0_startCap_S', type: 'path' }),
+          expect.objectContaining({ name: 'axis0ReferenceLine0_endCap_S', type: 'path' }),
+          expect.objectContaining({ name: 'axis0ReferenceLine0_labelBackground', type: 'text' }),
+          expect.objectContaining({ name: 'axis0ReferenceLine0_label', type: 'text' }),
+        ])
+      );
+    });
+
+    test.each(['left', 'bottom'] as const)('does not add an empty reference-line group on the %s axis', (position) => {
+      expect(
+        addAxesMarks([], {
+          ...defaultAxisOptions,
+          position,
+          scaleName: 'yLinear',
+          usermeta: {},
+        })
+      ).toHaveLength(0);
+    });
+
     test('should add baseline to the end of the marks if baseline offset is 0', () => {
       const marks = addAxesMarks([defaultYBaselineMark], {
         ...defaultAxisOptions,
@@ -914,11 +1138,12 @@ describe('Spec builder, Axis', () => {
       expect(marks).toEqual([
         {
           ...defaultXBaselineMark,
+          clip: { signal: "!inrange(10, domain('yLinear'))" },
           encode: {
             update: {
               ...defaultXBaselineMark.encode?.update,
               y: {
-                ...defaultXBaselineMark.encode?.update?.y,
+                scale: 'yLinear',
                 value: 10,
               },
             },
@@ -958,11 +1183,12 @@ describe('Spec builder, Axis', () => {
       expect((marks[0] as GroupMark).marks).toEqual([
         {
           ...defaultXBaselineMark,
+          clip: { signal: "!inrange(10, domain('yLinear'))" },
           encode: {
             update: {
               ...defaultXBaselineMark.encode?.update,
               y: {
-                ...defaultXBaselineMark.encode?.update?.y,
+                scale: 'yLinear',
                 value: 10,
               },
             },
@@ -1094,7 +1320,7 @@ describe('Spec builder, Axis', () => {
           usermeta: {},
         }) as GroupMark[];
 
-        const labelFillEncoding = marks[0].axes?.[0].encode?.labels?.enter?.fill as ProductionRule<ColorValueRef>[];
+        const labelFillEncoding = marks[0].axes?.[0].encode?.labels?.update?.fill as ProductionRule<ColorValueRef>[];
         const labelFillOpacity = marks[0].axes?.[0].encode?.labels?.update
           ?.fillOpacity as ProductionRule<NumericValueRef>[];
         const titleFillUpdate = marks[0].axes?.[0].encode?.title?.update?.fill as ProductionRule<ColorValueRef>[];
@@ -1253,19 +1479,17 @@ describe('Spec builder, Axis', () => {
         },
       ];
 
-      const fillValue = [
-        { signal: `scale('${COLOR_SCALE}', ${LAST_RSC_SERIES_ID})` },
-      ];
+      const fillValue = [{ signal: `scale('${COLOR_SCALE}', ${LAST_RSC_SERIES_ID})` }];
 
       // Should create new encode object
       expect(axis.encode).toBeDefined();
       expect(axis.encode?.labels).toBeDefined();
-      expect(axis.encode?.labels?.enter?.fill).toEqual(fillValue);
+      expect(axis.encode?.labels?.update?.fill).toEqual(fillValue);
       expect(axis.encode?.labels?.update?.fillOpacity).toEqual(fillOpacity);
 
       // Should have title encodings
       expect(axis.encode?.title).toBeDefined();
-      expect(axis.encode?.title?.enter?.fill).toEqual(fillValue);
+      expect(axis.encode?.title?.update?.fill).toEqual(fillValue);
       expect(axis.encode?.title?.update?.fillOpacity).toEqual(fillOpacity);
     });
   });
@@ -1386,8 +1610,8 @@ describe('Spec builder, Axis', () => {
 
       // Should apply secondary axis encodings
       const fillValue = [{ signal: `scale('${COLOR_SCALE}', ${LAST_RSC_SERIES_ID})` }];
-      expect(axis.encode?.labels?.enter?.fill).toEqual(fillValue);
-      expect(axis.encode?.title?.enter?.fill).toEqual(fillValue);
+      expect(axis.encode?.labels?.update?.fill).toEqual(fillValue);
+      expect(axis.encode?.title?.update?.fill).toEqual(fillValue);
     });
 
     test('should pass explicit colorScheme to primary axis', () => {

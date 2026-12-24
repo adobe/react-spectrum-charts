@@ -13,6 +13,7 @@ import {
   ArrayValueRef,
   ColorValueRef,
   EncodeEntry,
+  FormulaTransform,
   GroupMark,
   NumericValueRef,
   ProductionRule,
@@ -26,7 +27,7 @@ import {
   CONTROLLED_HIGHLIGHTED_SERIES,
   CONTROLLED_HIGHLIGHTED_TABLE,
   DIMENSION_HOVER_AREA,
-  FADE_FACTOR,
+  DRAW_IN_DONE,
   FILTERED_TABLE,
   GROUP_ID,
   HOVERED_ITEM,
@@ -34,25 +35,32 @@ import {
   SELECTED_GROUP,
   SELECTED_ITEM,
   SERIES_ID,
-  STACK_ID,
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
 import { hasInspectWithDimensionAreaTarget } from '../chartInspect/chartInspectUtils.js';
 import { getPopovers } from '../chartPopover/chartPopoverUtils.js';
-import { getDeemphasisRamp, getHoverFractionSignal, HoverMatchRule } from '../marks/hoverAnimationUtils.js';
+import { RowKeyOptions } from '../data/rowKeyUtils.js';
+import {
+  getBarDrawInSettleProgressExpr,
+  getBarDrawInValueField,
+  getBarMarkDataSource,
+  getBarStackTotalFields,
+  getDrawInLabelFadeExpr,
+} from '../marks/drawInAnimationUtils.js';
+import { HoverMatchRule, getHoverDeemphasisOpacitySignal } from '../marks/hoverAnimationUtils.js';
 import {
   getColorProductionRule,
   getCursor,
+  getInspectEncoding,
   getMarkOpacity,
   getOpacityProductionRule,
   getStrokeDashProductionRule,
-  getInspectEncoding,
   hasPopover,
   isInteractive,
 } from '../marks/markUtils.js';
 import { getBandPadding } from '../scale/scaleSpecBuilder.js';
-import { getLineWidthPixelsFromLineWidth } from '../specUtils.js';
+import { getFacetsFromOptions, getLineWidthPixelsFromLineWidth } from '../specUtils.js';
 import { BarSpecOptions, Orientation } from '../types/index.js';
 import { getTrellisProperties, isTrellised } from './trellisPropertyUtils.js';
 
@@ -60,11 +68,42 @@ import { getTrellisProperties, isTrellised } from './trellisPropertyUtils.js';
 export const getBarAnimIdField = (name: string): string => `${name}_${BAR_ANIM_ID}`;
 
 /**
+ * Gets the options that key each bar by its dimension, trellis and series facets.
+ * @param options
+ * @returns RowKeyOptions
+ */
+export const getBarRowKeyOptions = (options: BarSpecOptions): RowKeyOptions => {
+  const { dimension, idKey, name, trellis } = options;
+  const { facets, secondaryFacets } = getFacetsFromOptions(options);
+  return { name, idKey, fields: [dimension, ...(trellis ? [trellis] : []), ...facets, ...secondaryFacets] };
+};
+
+/**
  * checks to see if the bar is faceted in the stacked and dodged dimensions
  * @param color
  */
 export const isDodgedAndStacked = ({ color, lineType, opacity }: BarSpecOptions): boolean => {
   return [color, lineType, opacity].some((facet) => Array.isArray(facet) && facet.length === 2);
+};
+
+/**
+ * Checks whether the bar stacks its segments, either as a stacked bar or within each dodged group.
+ * @param options
+ * @returns boolean
+ */
+export const isBarStacked = (options: BarSpecOptions): boolean =>
+  options.type === 'stacked' || isDodgedAndStacked(options);
+
+/**
+ * Gets a bar label's 0-1 draw-in fade, which starts once the bar (or, per segment, its stacked segment) finishes.
+ * @param options
+ * @param perSegment - whether the label belongs to a single stacked segment rather than the whole bar
+ * @param datum - expression path to the data row
+ * @returns expression string
+ */
+export const getBarDrawInLabelFadeExpr = (options: BarSpecOptions, perSegment: boolean, datum = 'datum'): string => {
+  const stacked = perSegment && isBarStacked(options);
+  return getDrawInLabelFadeExpr(getBarDrawInSettleProgressExpr(options.name, options.metric, stacked, datum));
 };
 
 /**
@@ -87,13 +126,13 @@ export const getDodgedGroupMark = (options: BarSpecOptions): GroupMark => {
     type: 'group',
     from: {
       facet: {
-        data: isTrellised(options) ? getTrellisProperties(options).facetName : FILTERED_TABLE,
+        data: isTrellised(options) ? getTrellisProperties(options).facetName : getBarMarkDataSource(options),
         name: `${name}_facet`,
         groupby: dimension,
       },
     },
     encode: {
-      enter: {
+      update: {
         [dimensionAxis]: {
           scale: dimensionScaleKey,
           field: dimension,
@@ -136,17 +175,29 @@ export const getTrellisedDimensionEncodings = (options: BarSpecOptions): RectEnc
   };
 };
 
-export const getMetricEncodings = (options: BarSpecOptions): RectEncodeEntry => {
-  const { metric, type } = options;
-  const { metricAxis: startKey, metricScaleKey: scaleKey } = getOrientationProperties(
-    options.orientation,
-    options.metricAxis
-  );
-  const endKey = `${startKey}2`;
+/**
+ * Gets the channels for a bar's metric start (baseline side) and end, ordered so positive bars never need Vega's y/y2 swap.
+ * @param orientation
+ * @returns [startKey, endKey]
+ */
+const getMetricStartEndKeys = (orientation: Orientation): [string, string] =>
+  orientation === 'vertical' ? ['y2', 'y'] : ['x', 'x2'];
+
+/**
+ * Gets the metric-axis encodings for a bar.
+ * @param options
+ * @param drawIn - read the animated draw-in value instead of the final metric
+ * @returns RectEncodeEntry
+ */
+export const getMetricEncodings = (options: BarSpecOptions, drawIn = false): RectEncodeEntry => {
+  const { metric, name, type } = options;
+  const { metricScaleKey: scaleKey } = getOrientationProperties(options.orientation, options.metricAxis);
+  const [startKey, endKey] = getMetricStartEndKeys(options.orientation);
 
   if (type === 'stacked' || isDodgedAndStacked(options)) {
-    return getStackedMetricEncodings(options);
+    return getStackedMetricEncodings(options, drawIn);
   }
+  const end = { field: drawIn ? getBarDrawInValueField(name) : metric };
 
   if (isDualMetricAxis(options)) {
     return {
@@ -165,11 +216,11 @@ export const getMetricEncodings = (options: BarSpecOptions): RectEncodeEntry => 
         {
           test: `datum.${SERIES_ID} === ${LAST_RSC_SERIES_ID}`,
           scale: `${scaleKey}Secondary`,
-          field: metric,
+          ...end,
         },
         {
           scale: `${scaleKey}Primary`,
-          field: metric,
+          ...end,
         },
       ],
     };
@@ -177,20 +228,24 @@ export const getMetricEncodings = (options: BarSpecOptions): RectEncodeEntry => 
 
   return {
     [startKey]: { scale: scaleKey, value: 0 },
-    [endKey]: { scale: scaleKey, field: metric },
+    [endKey]: { scale: scaleKey, ...end },
   };
 };
 
-export const getStackedMetricEncodings = (options: BarSpecOptions): RectEncodeEntry => {
-  const { metric, orientation } = options;
-  const { metricAxis: startKey, metricScaleKey: scaleKey } = getOrientationProperties(
-    options.orientation,
-    options.metricAxis
-  );
-  const endKey = `${startKey}2`;
+/**
+ * Gets the metric-axis encodings for a stacked bar segment, leaving a small gap between segments.
+ * @param options
+ * @param drawIn - read the animated draw-in value instead of the segment's final end
+ * @returns RectEncodeEntry
+ */
+export const getStackedMetricEncodings = (options: BarSpecOptions, drawIn = false): RectEncodeEntry => {
+  const { metric, name, orientation } = options;
+  const { metricScaleKey: scaleKey } = getOrientationProperties(options.orientation, options.metricAxis);
+  const [startKey, endKey] = getMetricStartEndKeys(orientation);
 
   const startValue = `datum.${metric}0`;
-  const endValue = `datum.${metric}1`;
+  const endField = drawIn ? getBarDrawInValueField(name) : `${metric}1`;
+  const endValue = `datum.${endField}`;
 
   const pixelGapBetweenBars = 1.5;
 
@@ -209,7 +264,7 @@ export const getStackedMetricEncodings = (options: BarSpecOptions): RectEncodeEn
           signal: `min(scale('${scaleKey}', ${startValue}) + ${pixelGapBetweenBars}, scale('${scaleKey}', ${endValue}))`,
         },
       ],
-      [endKey]: { scale: scaleKey, field: `${metric}1` },
+      [endKey]: { scale: scaleKey, field: endField },
     };
   }
 
@@ -227,7 +282,7 @@ export const getStackedMetricEncodings = (options: BarSpecOptions): RectEncodeEn
         signal: `max(scale('${scaleKey}', ${startValue}) - ${pixelGapBetweenBars}, scale('${scaleKey}', ${endValue}))`,
       },
     ],
-    [endKey]: { scale: scaleKey, field: `${metric}1` },
+    [endKey]: { scale: scaleKey, field: endField },
   };
 };
 
@@ -252,21 +307,51 @@ export const getCornerRadiusEncodings = (options: BarSpecOptions): RectEncodeEnt
   return rotateRectClockwiseIfNeeded(rectEncodeEntry, options);
 };
 
-export const getStackedCornerRadiusEncodings = ({
+/**
+ * Gets the data fields holding each stacked segment's top (positive end) and bottom (negative end) corner radius.
+ * @param name
+ * @returns [topField, bottomField]
+ */
+export const getStackedCornerRadiusFields = (name: string): [string, string] => [
+  `${name}_topCornerRadius`,
+  `${name}_bottomCornerRadius`,
+];
+
+/**
+ * Gets the formulas that precompute each stacked segment's corner radii, so encoding them is a field read.
+ * @param options
+ * @returns FormulaTransform[]
+ */
+export const getStackedCornerRadiusTransforms = ({
   name,
   metric,
   hasSquareCorners,
-}: BarSpecOptions): RectEncodeEntry => {
-  const topTestString = `datum.${metric}1 > 0 && data('${name}_stacks')[indexof(pluck(data('${name}_stacks'), '${STACK_ID}'), datum.${STACK_ID})].max_${metric}1 === datum.${metric}1`;
-  const bottomTestString = `datum.${metric}1 < 0 && data('${name}_stacks')[indexof(pluck(data('${name}_stacks'), '${STACK_ID}'), datum.${STACK_ID})].min_${metric}1 === datum.${metric}1`;
+}: BarSpecOptions): FormulaTransform[] => {
+  const [stackMax, stackMin] = getBarStackTotalFields(name);
+  const [topField, bottomField] = getStackedCornerRadiusFields(name);
   // S2 always uses 4px corner radius (or 0 if square corners requested)
   const cornerRadius = hasSquareCorners ? 0 : 4;
+  return [
+    {
+      type: 'formula',
+      as: topField,
+      expr: `datum.${metric}1 > 0 && datum.${stackMax} === datum.${metric}1 ? ${cornerRadius} : 0`,
+    },
+    {
+      type: 'formula',
+      as: bottomField,
+      expr: `datum.${metric}1 < 0 && datum.${stackMin} === datum.${metric}1 ? ${cornerRadius} : 0`,
+    },
+  ];
+};
 
+export const getStackedCornerRadiusEncodings = ({ name }: BarSpecOptions): RectEncodeEntry => {
+  const [topField, bottomField] = getStackedCornerRadiusFields(name);
   return {
-    cornerRadiusTopLeft: [{ test: topTestString, value: cornerRadius }, { value: 0 }],
-    cornerRadiusTopRight: [{ test: topTestString, value: cornerRadius }, { value: 0 }],
-    cornerRadiusBottomLeft: [{ test: bottomTestString, value: cornerRadius }, { value: 0 }],
-    cornerRadiusBottomRight: [{ test: bottomTestString, value: cornerRadius }, { value: 0 }],
+    cornerRadiusTopLeft: { field: topField },
+    cornerRadiusTopRight: { field: topField },
+    cornerRadiusBottomLeft: { field: bottomField },
+    cornerRadiusBottomRight: { field: bottomField },
   };
 };
 
@@ -283,10 +368,26 @@ export const rotateRectClockwiseIfNeeded = (
   };
 };
 
-export const getBaseBarEnterEncodings = (options: BarSpecOptions): EncodeEntry => ({
-  ...getMetricEncodings(options),
+export const getBaseBarUpdateEncodings = (options: BarSpecOptions): EncodeEntry => ({
+  ...(options.isDrawInAnimate ? {} : getMetricEncodings(options)),
   ...getCornerRadiusEncodings(options),
 });
+
+/**
+ * Gets the metric encodings that animate during draw-in; they must live in update so they track the clock.
+ * @param options
+ * @returns EncodeEntry
+ */
+export const getBarDrawInUpdateEncodings = (options: BarSpecOptions): EncodeEntry =>
+  options.isDrawInAnimate ? getMetricEncodings(options, true) : {};
+
+/**
+ * Gets the background bar's draw-in encodings: final geometry, hidden until draw-in finishes so it never animates.
+ * @param options
+ * @returns EncodeEntry
+ */
+export const getBarBackgroundDrawInUpdateEncodings = (options: BarSpecOptions): EncodeEntry =>
+  options.isDrawInAnimate ? { ...getMetricEncodings(options), opacity: { signal: `${DRAW_IN_DONE} ? 1 : 0` } } : {};
 
 /**
  * Returns the Vega fill encoding for the bar. When {@link BarSpecOptions.colorOverride} is set
@@ -301,13 +402,10 @@ export const getBarFillEncoding = (options: BarSpecOptions): ColorValueRef => {
   return getColorProductionRule(color, colorScheme);
 };
 
-export const getBarEnterEncodings = (options: BarSpecOptions): EncodeEntry => ({
+export const getBarUpdateEncodings = (options: BarSpecOptions): EncodeEntry => ({
   fill: getBarFillEncoding(options),
   fillOpacity: getOpacityProductionRule(options.opacity),
   tooltip: getInspectEncoding(options.chartInspects, options.name),
-});
-
-export const getBarUpdateEncodings = (options: BarSpecOptions): EncodeEntry => ({
   cursor: getCursor(options.chartPopovers, options.hasOnClick),
   opacity: getBarOpacity(options),
   stroke: getStroke(options),
@@ -360,9 +458,20 @@ export const getBarHoverRules = (options: BarSpecOptions): HoverMatchRule[] => {
 };
 
 /** Animated deemphasis-opacity signal for a per-item-keyed mark. Mirrors line's `getLineDeemphasisOpacitySignal`. */
-const getBarDeemphasisOpacitySignal = (name: string, keyField: string): ProductionRule<NumericValueRef> => {
-  const ramp = getDeemphasisRamp(getHoverFractionSignal(name, keyField));
-  return { signal: `${FADE_FACTOR} + (1 - ${FADE_FACTOR}) * ${ramp}` };
+const getBarDeemphasisOpacitySignal = (name: string, keyField: string): ProductionRule<NumericValueRef> => ({
+  signal: getHoverDeemphasisOpacitySignal(name, keyField),
+});
+
+/**
+ * Hides a bar while its draw-in has zero length, so its outline doesn't paint as a line.
+ * @param options - the bar spec options
+ * @returns opacity rules
+ */
+const getBarDrawInHiddenRules = (options: BarSpecOptions): ({ test: string } & NumericValueRef)[] => {
+  const { isDrawInAnimate, metric, name, type } = options;
+  if (!isDrawInAnimate) return [];
+  const start = type === 'stacked' || isDodgedAndStacked(options) ? `datum.${metric}0` : '0';
+  return [{ test: `datum.${getBarDrawInValueField(name)} === ${start}`, value: 0 }];
 };
 
 /**
@@ -371,10 +480,12 @@ const getBarDeemphasisOpacitySignal = (name: string, keyField: string): Producti
  * @returns ProductionRule<NumericValueRef>
  */
 export const getBarOpacity = (options: BarSpecOptions): ProductionRule<NumericValueRef> => {
-  if (options.isHoverAnimate) {
-    return getBarDeemphasisOpacitySignal(options.name, getBarAnimIdField(options.name));
-  }
-  return getMarkOpacity(options);
+  const opacity = options.isHoverAnimate
+    ? getBarDeemphasisOpacitySignal(options.name, getBarAnimIdField(options.name))
+    : getMarkOpacity(options);
+  const hiddenRules = getBarDrawInHiddenRules(options);
+  if (!hiddenRules.length) return opacity;
+  return [...hiddenRules, ...(Array.isArray(opacity) ? opacity : [opacity])];
 };
 
 export const getStroke = (options: BarSpecOptions): ProductionRule<ColorValueRef> => {
@@ -427,13 +538,14 @@ const SELECTION_RING_PADDING = SELECTION_RING_GAP + SELECTION_RING_STROKE_WIDTH 
  */
 const getSelectionRingCornerRadiusEncodings = (options: BarSpecOptions): RectEncodeEntry => {
   const barCornerRadius = getCornerRadiusEncodings(options);
-  // every corner from getCornerRadiusEncodings is a conditional array of plain-numeric branches;
-  // widen each branch's value by the gap so the ring's corners stay concentric with the bar's
+  // bar corners are either a field read (stacked) or a conditional array of plain-numeric branches (dodged)
   const widen = (rule: ProductionRule<NumericValueRef>): ProductionRule<NumericValueRef> =>
-    (rule as ({ test?: string; value: number } & NumericValueRef)[]).map((branch) => ({
-      ...branch,
-      value: branch.value + SELECTION_RING_GAP,
-    })) as ProductionRule<NumericValueRef>;
+    Array.isArray(rule)
+      ? ((rule as ({ test?: string; value: number } & NumericValueRef)[]).map((branch) => ({
+          ...branch,
+          value: branch.value + SELECTION_RING_GAP,
+        })) as ProductionRule<NumericValueRef>)
+      : { ...rule, offset: SELECTION_RING_GAP };
   return {
     cornerRadiusTopLeft: widen(barCornerRadius.cornerRadiusTopLeft as ProductionRule<NumericValueRef>),
     cornerRadiusTopRight: widen(barCornerRadius.cornerRadiusTopRight as ProductionRule<NumericValueRef>),
@@ -490,9 +602,10 @@ const getSelectionRingUpdateEncodings = (
   const { metricAxis, dimensionAxis, dimensionSizeSignal } = getOrientationProperties(orientation);
   const metricEndKey = `${metricAxis}2`;
 
+  const [startKey, endKey] = getMetricStartEndKeys(orientation);
   const metricEncodings = getMetricEncodings(options);
-  const metricStartExpr = productionRuleToExpr(metricEncodings[metricAxis] as ProductionRule<NumericValueRef>);
-  const metricEndExpr = productionRuleToExpr(metricEncodings[metricEndKey] as ProductionRule<NumericValueRef>);
+  const metricStartExpr = productionRuleToExpr(metricEncodings[startKey] as ProductionRule<NumericValueRef>);
+  const metricEndExpr = productionRuleToExpr(metricEncodings[endKey] as ProductionRule<NumericValueRef>);
 
   const dimensionPosExpr = productionRuleToExpr(dimensionEncodings[dimensionAxis] as ProductionRule<NumericValueRef>);
   const dimensionSizeExpr = productionRuleToExpr(
@@ -504,10 +617,7 @@ const getSelectionRingUpdateEncodings = (
     [metricEndKey]: { signal: `max(${metricStartExpr}, ${metricEndExpr}) + ${SELECTION_RING_PADDING}` },
     [dimensionAxis]: { signal: `${dimensionPosExpr} - ${SELECTION_RING_PADDING}` },
     [dimensionSizeSignal]: { signal: `${dimensionSizeExpr} + ${2 * SELECTION_RING_PADDING}` },
-    opacity: [
-      { test: `isValid(${SELECTED_ITEM}) && ${SELECTED_ITEM} === datum.${idKey}`, value: 1 },
-      { value: 0 },
-    ],
+    opacity: [{ test: `isValid(${SELECTED_ITEM}) && ${SELECTED_ITEM} === datum.${idKey}`, value: 1 }, { value: 0 }],
   };
 };
 
@@ -529,11 +639,11 @@ export const getBarItemSelectionBackdrop = (
   from: { data: dataSource },
   interactive: false,
   encode: {
-    enter: {
+    update: {
       ...getSelectionRingCornerRadiusEncodings(options),
       fill: { signal: BACKGROUND_COLOR },
+      ...getSelectionRingUpdateEncodings(options, dimensionEncodings),
     },
-    update: getSelectionRingUpdateEncodings(options, dimensionEncodings),
   },
 });
 
@@ -555,12 +665,14 @@ export const getBarItemSelectionRing = (
   interactive: false,
   encode: {
     enter: {
-      ...getSelectionRingCornerRadiusEncodings(options),
       fill: { value: 'transparent' },
       stroke: { value: getS2ColorValue('blue-800', options.colorScheme) },
       strokeWidth: { value: SELECTION_RING_STROKE_WIDTH },
     },
-    update: getSelectionRingUpdateEncodings(options, dimensionEncodings),
+    update: {
+      ...getSelectionRingCornerRadiusEncodings(options),
+      ...getSelectionRingUpdateEncodings(options, dimensionEncodings),
+    },
   },
 });
 
@@ -699,11 +811,11 @@ export const getBarDimensionHoverArea = (options: BarSpecOptions, type: 'stacked
     encode: {
       enter: {
         fill: { value: 'transparent' },
+      },
+      update: {
         tooltip: hasInspectWithDimensionAreaTarget(options.chartInspects ?? [])
           ? getInspectEncoding(options.chartInspects ?? [], `${barName}_${DIMENSION_HOVER_AREA}`, false, { dimension })
           : undefined,
-      },
-      update: {
         ...getBarDimensionAreaPositionEncodings(options),
       },
     },

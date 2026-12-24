@@ -12,6 +12,7 @@
 
 export * from './categoricalColorPalette.js';
 export * from './colorSchemes.js';
+export * from './designTokens.js';
 export * from './divergingColorPalette.js';
 export * from './sequentialColorPalette.js';
 export * from './spectrumColors.js';

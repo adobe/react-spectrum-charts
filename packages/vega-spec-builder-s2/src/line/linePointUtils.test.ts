@@ -11,8 +11,8 @@
  */
 import {
   BACKGROUND_COLOR,
-  CHART_SIZE_POINT_SIZE,
   CHART_SIZE_HOVER_STROKE_WIDTH,
+  CHART_SIZE_POINT_SIZE,
   COLOR_SCALE,
   DEFAULT_COLOR,
   FADE_FACTOR,
@@ -20,7 +20,8 @@ import {
   SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
 
-import { getDeemphasisRamp, getHoverFractionSignal } from '../marks/hoverAnimationUtils.js';
+import { applyDrawInReveal, getLineDrawInRevealExpr } from '../marks/drawInAnimationUtils.js';
+import { getHoverDeemphasisOpacitySignal } from '../marks/hoverAnimationUtils.js';
 import {
   getHighlightBackgroundPoint,
   getHighlightPoint,
@@ -48,22 +49,22 @@ describe('getHighlightPoint()', () => {
   test('should have correct encode structure', () => {
     const mark = getHighlightPoint(defaultLineMarkOptions);
     expect(mark.encode).toBeDefined();
-    expect(mark.encode?.enter).toBeDefined();
     expect(mark.encode?.update).toBeDefined();
-    expect(mark.encode?.enter?.y).toEqual([{ field: 'value', scale: 'yLinear' }]);
-    expect(mark.encode?.enter?.fill).toEqual({ signal: BACKGROUND_COLOR });
-    expect(mark.encode?.enter?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
-    expect(mark.encode?.enter?.strokeWidth).toEqual({ signal: CHART_SIZE_HOVER_STROKE_WIDTH });
+    expect(mark.encode?.update).toBeDefined();
+    expect(mark.encode?.update?.y).toEqual([{ field: 'value', scale: 'yLinear' }]);
+    expect(mark.encode?.update?.fill).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
+    expect(mark.encode?.update?.strokeWidth).toEqual({ signal: CHART_SIZE_HOVER_STROKE_WIDTH });
   });
 
   test('should use CHART_SIZE_POINT_SIZE signal when pointSize is not provided', () => {
     const mark = getHighlightPoint(defaultLineMarkOptions);
-    expect(mark.encode?.enter?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
+    expect(mark.encode?.update?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
   });
 
   test('should use explicit pointSize value when provided', () => {
     const mark = getHighlightPoint({ ...defaultLineMarkOptions, pointSize: 100 });
-    expect(mark.encode?.enter?.size).toEqual({ value: 100 });
+    expect(mark.encode?.update?.size).toEqual({ value: 100 });
   });
 
   test('should use custom name in mark name and description', () => {
@@ -92,22 +93,22 @@ describe('getSelectionPoint()', () => {
   test('should have correct encode structure', () => {
     const mark = getSelectionPoint(defaultLineMarkOptions);
     expect(mark.encode).toBeDefined();
-    expect(mark.encode?.enter).toBeDefined();
     expect(mark.encode?.update).toBeDefined();
-    expect(mark.encode?.enter?.y).toEqual([{ field: 'value', scale: 'yLinear' }]);
-    expect(mark.encode?.enter?.fill).toEqual({ signal: BACKGROUND_COLOR });
-    expect(mark.encode?.enter?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
-    expect(mark.encode?.enter?.strokeWidth).toEqual({ signal: CHART_SIZE_HOVER_STROKE_WIDTH });
+    expect(mark.encode?.update).toBeDefined();
+    expect(mark.encode?.update?.y).toEqual([{ field: 'value', scale: 'yLinear' }]);
+    expect(mark.encode?.update?.fill).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
+    expect(mark.encode?.update?.strokeWidth).toEqual({ signal: CHART_SIZE_HOVER_STROKE_WIDTH });
   });
 
   test('should use CHART_SIZE_POINT_SIZE signal when pointSize is not provided', () => {
     const mark = getSelectionPoint(defaultLineMarkOptions);
-    expect(mark.encode?.enter?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
+    expect(mark.encode?.update?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
   });
 
   test('should use explicit pointSize value when provided', () => {
     const mark = getSelectionPoint({ ...defaultLineMarkOptions, pointSize: 100 });
-    expect(mark.encode?.enter?.size).toEqual({ value: 100 });
+    expect(mark.encode?.update?.size).toEqual({ value: 100 });
   });
 
   test('should use custom name in mark name and description', () => {
@@ -147,11 +148,11 @@ describe('getSecondaryHighlightPoint()', () => {
   test('should have correct encode structure with secondary metric', () => {
     const mark = getSecondaryHighlightPoint(defaultLineMarkOptions, secondaryMetric);
     expect(mark.encode).toBeDefined();
-    expect(mark.encode?.enter).toBeDefined();
     expect(mark.encode?.update).toBeDefined();
-    expect(mark.encode?.enter?.y).toEqual([{ field: secondaryMetric, scale: 'yLinear' }]);
-    expect(mark.encode?.enter?.fill).toEqual({ signal: BACKGROUND_COLOR });
-    expect(mark.encode?.enter?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
+    expect(mark.encode?.update).toBeDefined();
+    expect(mark.encode?.update?.y).toEqual([{ field: secondaryMetric, scale: 'yLinear' }]);
+    expect(mark.encode?.update?.fill).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.stroke).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
   });
 
   test('should use custom name in mark name and description', () => {
@@ -167,8 +168,8 @@ describe('getSecondaryHighlightPoint()', () => {
     const metric2 = 'metric2';
     const mark1 = getSecondaryHighlightPoint(defaultLineMarkOptions, metric1);
     const mark2 = getSecondaryHighlightPoint(defaultLineMarkOptions, metric2);
-    expect(mark1.encode?.enter?.y).toEqual([{ field: metric1, scale: 'yLinear' }]);
-    expect(mark2.encode?.enter?.y).toEqual([{ field: metric2, scale: 'yLinear' }]);
+    expect(mark1.encode?.update?.y).toEqual([{ field: metric1, scale: 'yLinear' }]);
+    expect(mark2.encode?.update?.y).toEqual([{ field: metric2, scale: 'yLinear' }]);
   });
 
   test('should use highlightedData like the primary highlight point', () => {
@@ -191,9 +192,16 @@ describe('getLineStaticPoint()', () => {
     expect(mark.from).toEqual({ data: 'line0_staticPointData' });
   });
 
+  test('should reveal the point when the draw-in clip edge reaches it', () => {
+    const reveal = getLineDrawInRevealExpr('line0', 'time', 'datetime');
+    const opacity = getLineStaticPoint(defaultLineOptions).encode?.update?.opacity;
+    const mark = getLineStaticPoint({ ...defaultLineOptions, isDrawInAnimate: true });
+    expect(mark.encode?.update?.opacity).toStrictEqual(applyDrawInReveal(opacity ?? [], reveal));
+  });
+
   test('should use solid fill with series color (not BACKGROUND_COLOR)', () => {
     const mark = getLineStaticPoint(defaultLineOptions);
-    expect(mark.encode?.enter?.fill).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
+    expect(mark.encode?.update?.fill).toEqual({ field: DEFAULT_COLOR, scale: COLOR_SCALE });
   });
 
   test('should not be interactive', () => {
@@ -203,12 +211,12 @@ describe('getLineStaticPoint()', () => {
 
   test('should use CHART_SIZE_POINT_SIZE signal when pointSize is not provided', () => {
     const mark = getLineStaticPoint(defaultLineOptions);
-    expect(mark.encode?.enter?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
+    expect(mark.encode?.update?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
   });
 
   test('should use explicit pointSize value when provided', () => {
     const mark = getLineStaticPoint({ ...defaultLineOptions, pointSize: 100 });
-    expect(mark.encode?.enter?.size).toEqual({ value: 100 });
+    expect(mark.encode?.update?.size).toEqual({ value: 100 });
   });
 
   test('should add hover opacity rule when interactiveMarkName is set', () => {
@@ -220,6 +228,23 @@ describe('getLineStaticPoint()', () => {
       },
       { value: 1 },
     ]);
+  });
+
+  test('keeps every static point visible during adaptive dimension hover', () => {
+    const mark = getLineStaticPoint({
+      ...defaultLineOptions,
+      interactiveMarkName: 'line0',
+      interactionMode: 'adaptive',
+    });
+    expect(mark.encode?.update).toHaveProperty(
+      'opacity',
+      expect.arrayContaining([
+        {
+          test: `line0_${HOVERED_ITEM} && line0_${HOVERED_ITEM}.rscHoverTarget === 'dimension'`,
+          value: 1,
+        },
+      ])
+    );
   });
 
   test('should add group opacity rule when interactiveMarkName and isHighlightedByGroup are set', () => {
@@ -240,9 +265,8 @@ describe('getLineStaticPoint()', () => {
   describe('when isHoverAnimate is true', () => {
     test('returns the animated deemphasis-ramp signal instead of the instant production rules', () => {
       const mark = getLineStaticPoint({ ...defaultLineOptions, interactiveMarkName: 'line0', isHoverAnimate: true });
-      const ramp = getDeemphasisRamp(getHoverFractionSignal('line0'));
       expect(mark.encode?.update?.opacity).toStrictEqual({
-        signal: `${FADE_FACTOR} + (1 - ${FADE_FACTOR}) * ${ramp}`,
+        signal: getHoverDeemphasisOpacitySignal('line0'),
       });
     });
 
@@ -253,9 +277,8 @@ describe('getLineStaticPoint()', () => {
         isHighlightedByGroup: true,
         isHoverAnimate: true,
       });
-      const ramp = getDeemphasisRamp(getHoverFractionSignal('line0'));
       expect(mark.encode?.update?.opacity).toStrictEqual({
-        signal: `${FADE_FACTOR} + (1 - ${FADE_FACTOR}) * ${ramp}`,
+        signal: getHoverDeemphasisOpacitySignal('line0'),
       });
     });
   });
@@ -280,18 +303,18 @@ describe('getHighlightBackgroundPoint()', () => {
 
   test('should use BACKGROUND_COLOR for fill and stroke', () => {
     const mark = getHighlightBackgroundPoint(defaultLineMarkOptions);
-    expect(mark.encode?.enter?.fill).toEqual({ signal: BACKGROUND_COLOR });
-    expect(mark.encode?.enter?.stroke).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.fill).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.stroke).toEqual({ signal: BACKGROUND_COLOR });
   });
 
   test('should use CHART_SIZE_POINT_SIZE signal when pointSize is not provided', () => {
     const mark = getHighlightBackgroundPoint(defaultLineMarkOptions);
-    expect(mark.encode?.enter?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
+    expect(mark.encode?.update?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
   });
 
   test('should use explicit pointSize value when provided', () => {
     const mark = getHighlightBackgroundPoint({ ...defaultLineMarkOptions, pointSize: 100 });
-    expect(mark.encode?.enter?.size).toEqual({ value: 100 });
+    expect(mark.encode?.update?.size).toEqual({ value: 100 });
   });
 });
 
@@ -307,6 +330,14 @@ describe('getLineStaticPointBackground()', () => {
     expect(mark.from).toEqual({ data: 'line0_staticPointData' });
   });
 
+  test('should reveal the background with its point during draw-in', () => {
+    expect(getLineStaticPointBackground(defaultLineOptions).encode?.update).not.toHaveProperty('opacity');
+    const mark = getLineStaticPointBackground({ ...defaultLineOptions, isDrawInAnimate: true });
+    expect(mark.encode?.update).toHaveProperty('opacity', {
+      signal: getLineDrawInRevealExpr('line0', 'time', 'datetime'),
+    });
+  });
+
   test('should not be interactive', () => {
     const mark = getLineStaticPointBackground(defaultLineOptions);
     expect(mark.interactive).toBe(false);
@@ -314,17 +345,17 @@ describe('getLineStaticPointBackground()', () => {
 
   test('should use BACKGROUND_COLOR for fill and stroke', () => {
     const mark = getLineStaticPointBackground(defaultLineOptions);
-    expect(mark.encode?.enter?.fill).toEqual({ signal: BACKGROUND_COLOR });
-    expect(mark.encode?.enter?.stroke).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.fill).toEqual({ signal: BACKGROUND_COLOR });
+    expect(mark.encode?.update?.stroke).toEqual({ signal: BACKGROUND_COLOR });
   });
 
   test('should use CHART_SIZE_POINT_SIZE signal when pointSize is not provided', () => {
     const mark = getLineStaticPointBackground(defaultLineOptions);
-    expect(mark.encode?.enter?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
+    expect(mark.encode?.update?.size).toEqual({ signal: CHART_SIZE_POINT_SIZE });
   });
 
   test('should use explicit pointSize value when provided', () => {
     const mark = getLineStaticPointBackground({ ...defaultLineOptions, pointSize: 100 });
-    expect(mark.encode?.enter?.size).toEqual({ value: 100 });
+    expect(mark.encode?.update?.size).toEqual({ value: 100 });
   });
 });

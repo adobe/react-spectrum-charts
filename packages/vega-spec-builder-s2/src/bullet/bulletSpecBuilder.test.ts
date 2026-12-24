@@ -9,6 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { MARK_ID } from '@spectrum-charts/core-s2/constants';
+
+import { getRowKeyTransforms } from '../data/rowKeyUtils.js';
 import { BulletOptions, ScSpec } from '../types/index.js';
 import { addBullet, addData, addScales, addSignals } from './bulletSpecBuilder.js';
 import { sampleOptionsColumn, sampleOptionsRow, sampleOptionsWithInspect } from './bulletTestUtils.js';
@@ -180,6 +183,16 @@ describe('getBulletSignals', () => {
     });
   });
 
+  test('Should include the axis offset signals when showTargetValue is true but showTarget is false', () => {
+    const options = { ...sampleOptionsColumn, metricAxis: true, showTarget: false, showTargetValue: true };
+    const signals = addSignals([], options);
+    expect(signals.find((signal) => signal.name === 'axisOffset')).toBeDefined();
+    expect(signals.find((signal) => signal.name === 'bulletChartHeight')).toHaveProperty(
+      'update',
+      expect.stringContaining('+ 10')
+    );
+  });
+
   test('Should include correct bulletChartHeight signal when options.axis is true and showTargetValue is false', () => {
     const options = {
       ...sampleOptionsColumn,
@@ -213,6 +226,9 @@ describe('getBulletData', () => {
   test('Should return the correct data object in flexible scale mode', () => {
     const options = { ...sampleOptionsColumn, scaleType: 'flexible' as 'normal' | 'flexible' | 'fixed' };
     const data = addData([], options);
-    expect(data[0].transform).toHaveLength(2);
+    expect(data[0].transform).toHaveLength(4);
+    expect(data[0].transform?.slice(2)).toStrictEqual(
+      getRowKeyTransforms({ name: 'bullet0', idKey: MARK_ID, fields: ['graphLabel'] })
+    );
   });
 });

@@ -12,6 +12,7 @@
 import { produce } from 'immer';
 
 import { DEFAULT_TITLE_FONT_WEIGHT } from '@spectrum-charts/core-s2/constants';
+import { S2_TITLE_TOKENS } from '@spectrum-charts/core-s2/tokens';
 
 import { ScSpec, TitleOptions } from '../types/index.js';
 
@@ -27,9 +28,9 @@ const baseDefaults: Required<Pick<TitleOptions, TitleOptionsWithDefaults>> = {
 type S2OptionDefaults = 'fontWeight' | 'fontSize' | 'position';
 
 const s2DefaultOptions: Required<Pick<TitleOptions, S2OptionDefaults>> = {
-  fontWeight: 700,
-  fontSize: 24,
-  position: 'start',
+  fontWeight: S2_TITLE_TOKENS.fontWeight,
+  fontSize: S2_TITLE_TOKENS.fontSize,
+  position: S2_TITLE_TOKENS.position,
 };
 
 export const applyTitleOptionsDefaults = (titleOptions: TitleOptions): TitleOptions => {

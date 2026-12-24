@@ -9,9 +9,10 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Item, View } from 'vega';
+import { Item, View, expressionFunction, parse } from 'vega';
 
-import { COMPONENT_NAME, DIMENSION_FIELD, FILTERED_TABLE, GROUP_DATA } from '@spectrum-charts/core-s2/constants';
+import { COMPONENT_NAME, DIMENSION_FIELD, FILTERED_TABLE, GROUP_DATA, TABLE } from '@spectrum-charts/core-s2/constants';
+import { buildSpec, getExpressionFunctions } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { ContextMenuMode } from '../types/marks/line.types.js';
 import {
@@ -23,6 +24,8 @@ import {
   getOnAxisLabelClickCallback,
   getOnChartMarkContextMenuCallback,
   getOnMarkClickCallback,
+  getOnMarkHoverSignalCallback,
+  getOnMouseInputCallback,
   handleLegendItemClick,
   handleLegendItemMouseInput,
   triggerPopover,
@@ -44,6 +47,45 @@ describe('getItemBounds()', () => {
   test('should return default bounds if null or undefined', () => {
     expect(getItemBounds(null)).toStrictEqual({ x1: 0, x2: 0, y1: 0, y2: 0 });
     expect(getItemBounds(undefined)).toStrictEqual({ x1: 0, x2: 0, y1: 0, y2: 0 });
+  });
+});
+
+describe('Line hover-only interaction regions', () => {
+  test('dispatches the actual point datum on enter/leave without tooltip or click handlers', async () => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', (width: number) => width);
+    const data = [
+      { pointId: 'first', datetime: 1000, value: 10, series: 'a' },
+      { pointId: 'second', datetime: 2000, value: 20, series: 'a' },
+    ];
+    const spec = buildSpec({
+      data,
+      animations: false,
+      marks: [{ markType: 'line', color: 'series', hasOnMouseInput: true }],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data');
+    table.values = data;
+    const container = document.createElement('div');
+    const view = new View(parse(spec), { renderer: 'svg' }).width(500).height(300).initialize(container);
+    const onMouseOver = jest.fn();
+    const onMouseOut = jest.fn();
+    const callback = getOnMouseInputCallback(undefined, [{ markName: 'line0', onMouseOver, onMouseOut }]);
+    view.addEventListener('mouseover', callback);
+    view.addEventListener('mouseout', callback);
+    try {
+      await view.runAsync();
+      const regions = container.querySelectorAll('g.line0_voronoi path');
+      expect(regions).toHaveLength(2);
+      regions[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      expect(onMouseOver).toHaveBeenCalledWith(expect.objectContaining({ pointId: 'first', value: 10 }));
+      regions[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+      expect(onMouseOut).toHaveBeenCalledWith(expect.objectContaining({ pointId: 'first', value: 10 }));
+      regions[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      expect(onMouseOver).toHaveBeenLastCalledWith(expect.objectContaining({ pointId: 'second', value: 20 }));
+    } finally {
+      view.finalize();
+    }
   });
 });
 
@@ -269,6 +311,81 @@ describe('getOnMarkClickCallback() mark click with markHasPopover', () => {
   });
 });
 
+describe('donut label popovers', () => {
+  test.each(
+    [{ value: false }, { value: true }, { percent: true, swatch: true, showValueRow: true, showTotal: true }].flatMap(
+      (label) => (['click', 'contextmenu'] as const).map((trigger) => ({ label, trigger }))
+    )
+  )('routes every label row and swatch to the donut popover: %o', async ({ label, trigger }) => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', (width: number) => width);
+    const data = [
+      { series: 'Chrome', value: 70 },
+      { series: 'Safari', value: 30 },
+    ];
+    const spec = buildSpec({
+      data,
+      animations: false,
+      marks: [
+        {
+          markType: 'donut',
+          color: 'series',
+          segmentLabels: [label],
+          chartPopovers: [{ rightClick: trigger === 'contextmenu' }],
+        },
+      ],
+    });
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data');
+    table.values = data;
+    const container = document.createElement('div');
+    const view = new View(parse(spec), { renderer: 'svg' }).width(500).height(500).initialize(container);
+    const selectedData: GetOnMarkClickCallbackArgs['selectedData'] = { current: null };
+    const buttonId = trigger === 'contextmenu' ? 'donut0-contextmenu-button' : 'donut0-popover-button';
+    document.body.innerHTML = `<div id="test"><div><button id="${buttonId}"></button></div></div>`;
+    const button = document.getElementById(buttonId);
+    if (!button) throw new Error('Expected the popover trigger button');
+    const onOpen = jest.fn();
+    button.addEventListener('click', onOpen);
+    view.addEventListener(
+      trigger,
+      getOnMarkClickCallback({
+        ...defaultMarkClickArgs,
+        chartView: { current: view },
+        selectedData,
+        selectedDataBounds: { current: undefined },
+        selectedDataName: { current: undefined },
+        trigger,
+        markHasPopover: true,
+      })
+    );
+    try {
+      await view.runAsync();
+      const nodes = Array.from(container.querySelectorAll('g.mark-text, g.mark-symbol'))
+        .filter((group) => Array.from(group.classList).some((name) => name.startsWith('donut0_')))
+        .flatMap((group) => Array.from(group.children));
+      expect(nodes.length).toBeGreaterThan(0);
+      for (const node of nodes) {
+        selectedData.current = null;
+        onOpen.mockClear();
+        node.dispatchEvent(new MouseEvent(trigger, { bubbles: true }));
+        expect(selectedData.current).toEqual(
+          expect.objectContaining({
+            [COMPONENT_NAME]: 'donut0',
+            series: expect.any(String),
+            value: expect.any(Number),
+            donut0_arcPercent: expect.any(Number),
+          })
+        );
+        expect(onOpen).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      view.finalize();
+      document.body.innerHTML = '';
+    }
+  });
+});
+
 describe('getOnChartMarkContextMenuCallback()', () => {
   const chartView = { current: true as unknown as View };
   const lineMarkItem = {
@@ -289,22 +406,108 @@ describe('getOnChartMarkContextMenuCallback()', () => {
 
   test('should call onContextMenu with event and datum when contextmenu event on matching mark', () => {
     const onContextMenu = jest.fn();
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
     callback(fakeContextMenuEvent, lineMarkItem);
     expect(onContextMenu).toHaveBeenCalledTimes(1);
-    expect(onContextMenu).toHaveBeenCalledWith(
-      expect.objectContaining({ clientX: 10, clientY: 15 }),
-      { date: 1000, value: 42 }
-    );
+    expect(onContextMenu).toHaveBeenCalledWith(expect.objectContaining({ clientX: 10, clientY: 15 }), {
+      date: 1000,
+      value: 42,
+    });
+  });
+
+  test('uses the resolved native point for context actions', () => {
+    const onContextMenu = jest.fn();
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
+    const selected = { id: 'selected-series-point', date: 2000, value: 80, rscHoverTarget: 'item' };
+    const item = { ...lineMarkItem, datum: selected };
+    callback(fakeContextMenuEvent, item);
+    expect(onContextMenu).toHaveBeenCalledWith(expect.anything(), selected);
+  });
+
+  test.each(['item', 'dimension'] as const)('filters native adaptive context actions in %s mode', (contextMenuMode) => {
+    const onContextMenu = jest.fn();
+    const callback = getOnChartMarkContextMenuCallback(chartView, [
+      { markName: 'line0', contextMenuMode, onContextMenu },
+    ]);
+    for (const rscHoverTarget of ['item', 'dimension']) {
+      callback(fakeContextMenuEvent, { ...lineMarkItem, datum: { id: rscHoverTarget, rscHoverTarget } });
+    }
+    expect(onContextMenu).toHaveBeenCalledTimes(1);
+    expect(onContextMenu).toHaveBeenCalledWith(expect.anything(), {
+      id: contextMenuMode,
+      rscHoverTarget: contextMenuMode,
+    });
+  });
+
+  test('anchors a curve popover to the selected native point', () => {
+    const selected = {
+      id: 'selected-series-point',
+      date: 2000,
+      value: 80,
+      rscHoverTarget: 'item',
+    };
+    const args = {
+      ...defaultMarkClickArgs,
+      selectedData: { current: null },
+      selectedDataBounds: { current: undefined },
+    };
+    const callback = getOnMarkClickCallback({ ...args, markHasPopover: true });
+    const item = { ...lineMarkItem, datum: selected, bounds: { x1: 120, y1: 80, x2: 120, y2: 80 } };
+    callback(new MouseEvent('click'), item);
+    expect(args.selectedData.current).toMatchObject(selected);
+    expect(args.selectedDataBounds.current).toEqual({ x1: 120, x2: 120, y1: 80, y2: 80 });
+  });
+
+  test('follows Vega point-signal changes without duplicate enters', () => {
+    const onMouseOver = jest.fn();
+    const onMouseOut = jest.fn();
+    const callback = getOnMarkHoverSignalCallback(() => ({ markName: 'line0', onMouseOver, onMouseOut }));
+    const first = { rscMarkId: 1, rscSeriesId: 'a', id: 'a' };
+    const next = { rscMarkId: 2, rscSeriesId: 'b', id: 'b' };
+    callback('line0_hoveredItem', first);
+    callback('line0_hoveredItem', { ...first, rscHoverTarget: 'dimension' });
+    callback('line0_hoveredItem', next);
+    callback('line0_hoveredItem', null);
+    expect(onMouseOver.mock.calls).toEqual([[first], [next]]);
+    expect(onMouseOut.mock.calls).toEqual([[first], [next]]);
+  });
+
+  test('clears point callback state on exit and allows re-entering the same point', () => {
+    const onMouseOver = jest.fn();
+    const onMouseOut = jest.fn();
+    const callback = getOnMarkHoverSignalCallback(() => ({ markName: 'line0', onMouseOver, onMouseOut }));
+    const selected = { rscMarkId: 1, rscSeriesId: 'a' };
+    callback('line0_hoveredItem', null);
+    callback('line0_hoveredItem', selected);
+    callback('line0_hoveredItem', null);
+    callback('line0_hoveredItem', selected);
+    expect(onMouseOver.mock.calls).toEqual([[selected], [selected]]);
+    expect(onMouseOut.mock.calls).toEqual([[selected]]);
+  });
+
+  test('reads the latest point callbacks and tolerates unconfigured callbacks', () => {
+    const selected = { rscMarkId: 1, rscSeriesId: 'a' };
+    const onMouseOver = jest.fn();
+    const detail: { current?: { onMouseOver?: typeof onMouseOver } } = {};
+    const callback = getOnMarkHoverSignalCallback(() => detail.current);
+    callback('line0_hoveredItem', selected);
+    callback('line0_hoveredItem', null);
+    detail.current = { onMouseOver };
+    callback('line0_hoveredItem', selected);
+    expect(onMouseOver).toHaveBeenCalledWith(selected);
+  });
+
+  test('ignores non-adaptive mousemove and empty items without firing callbacks', () => {
+    const onMouseOver = jest.fn();
+    const callback = getOnMouseInputCallback(undefined, [{ markName: 'line0', onMouseOver }]);
+    callback(new MouseEvent('mousemove'), lineMarkItem);
+    callback(new MouseEvent('mouseover'), null);
+    expect(onMouseOver).not.toHaveBeenCalled();
   });
 
   test('should not call onContextMenu when event type is click', () => {
     const onContextMenu = jest.fn();
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
     callback({ type: 'click' } as unknown as typeof fakeContextMenuEvent, lineMarkItem);
     expect(onContextMenu).not.toHaveBeenCalled();
   });
@@ -316,18 +519,14 @@ describe('getOnChartMarkContextMenuCallback()', () => {
       mark: { role: 'legend-symbol', name: 'legend', marktype: 'symbol', group: { x: 0, y: 0 }, items: [] },
       bounds: { x1: 0, y1: 0, x2: 10, y2: 10 },
     } as unknown as Item;
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
     callback(fakeContextMenuEvent, legendItem);
     expect(onContextMenu).not.toHaveBeenCalled();
   });
 
   test('should not call onContextMenu when no detail matches mark name', () => {
     const onContextMenu = jest.fn();
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'bar0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'bar0', onContextMenu }]);
     callback(fakeContextMenuEvent, lineMarkItem);
     expect(onContextMenu).not.toHaveBeenCalled();
   });
@@ -341,18 +540,14 @@ describe('getOnChartMarkContextMenuCallback()', () => {
 
   test('should not call onContextMenu when chartView.current is undefined', () => {
     const onContextMenu = jest.fn();
-    const callback = getOnChartMarkContextMenuCallback({ current: undefined }, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback({ current: undefined }, [{ markName: 'line0', onContextMenu }]);
     callback(fakeContextMenuEvent, lineMarkItem);
     expect(onContextMenu).not.toHaveBeenCalled();
   });
 
   test('should not call onContextMenu when item is null', () => {
     const onContextMenu = jest.fn();
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
     callback(fakeContextMenuEvent, null as unknown as ActionItem);
     expect(onContextMenu).not.toHaveBeenCalled();
   });
@@ -363,14 +558,12 @@ describe('getOnChartMarkContextMenuCallback()', () => {
       type: 'contextmenu',
       sourceEvent: { clientX: 100, clientY: 200 } as MouseEvent,
     } as unknown as Parameters<ReturnType<typeof getOnChartMarkContextMenuCallback>>[0];
-    const callback = getOnChartMarkContextMenuCallback(chartView, [
-      { markName: 'line0', onContextMenu },
-    ]);
+    const callback = getOnChartMarkContextMenuCallback(chartView, [{ markName: 'line0', onContextMenu }]);
     callback(eventWithSource, lineMarkItem);
-    expect(onContextMenu).toHaveBeenCalledWith(
-      expect.objectContaining({ clientX: 100, clientY: 200 }),
-      { date: 1000, value: 42 }
-    );
+    expect(onContextMenu).toHaveBeenCalledWith(expect.objectContaining({ clientX: 100, clientY: 200 }), {
+      date: 1000,
+      value: 42,
+    });
   });
 
   describe('contextMenuMode filtering', () => {
@@ -467,9 +660,7 @@ describe('getOnChartMarkContextMenuCallback()', () => {
         },
       } as unknown as ActionItem;
       const onContextMenu = jest.fn();
-      const callback = getOnChartMarkContextMenuCallback(mockChartView, [
-        { markName: 'line0', onContextMenu },
-      ]);
+      const callback = getOnChartMarkContextMenuCallback(mockChartView, [{ markName: 'line0', onContextMenu }]);
       callback(fakeContextMenuEvent, itemWithDimensionField);
       const [, datum] = onContextMenu.mock.calls[0];
       expect(datum).toHaveProperty(GROUP_DATA, [row1, row2]);
@@ -498,15 +689,13 @@ describe('getOnChartMarkContextMenuCallback()', () => {
         },
       } as unknown as ActionItem;
       const onContextMenu = jest.fn();
-      const callback = getOnChartMarkContextMenuCallback(mockChartView, [
-        { markName: 'line0', onContextMenu },
-      ]);
+      const callback = getOnChartMarkContextMenuCallback(mockChartView, [{ markName: 'line0', onContextMenu }]);
       callback(fakeContextMenuEvent, itemWithDate);
       const [, datum] = onContextMenu.mock.calls[0];
       expect(datum).toHaveProperty(GROUP_DATA, [row1, row2]);
     });
 
-    test("unknown contextMenuMode falls back to allowing the mark", () => {
+    test('unknown contextMenuMode falls back to allowing the mark', () => {
       const onContextMenu = jest.fn();
       const callback = getOnChartMarkContextMenuCallback(chartView, [
         { markName: 'line0', onContextMenu, contextMenuMode: 'unknown' as ContextMenuMode },
@@ -536,9 +725,7 @@ describe('getOnChartMarkContextMenuCallback()', () => {
         },
       } as unknown as ActionItem;
       const onContextMenu = jest.fn();
-      const callback = getOnChartMarkContextMenuCallback(mockChartView, [
-        { markName: 'line0', onContextMenu },
-      ]);
+      const callback = getOnChartMarkContextMenuCallback(mockChartView, [{ markName: 'line0', onContextMenu }]);
       callback(fakeContextMenuEvent, itemWithString);
       const [, datum] = onContextMenu.mock.calls[0];
       expect(datum).toHaveProperty(GROUP_DATA, [row1, row2]);

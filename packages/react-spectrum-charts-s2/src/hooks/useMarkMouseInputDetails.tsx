@@ -14,21 +14,28 @@ import { createElement, useMemo } from 'react';
 import { Datum } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { Bar } from '../components/Bar/index.js';
-import { BarElement, ChartChildElement } from '../types/index.js';
-import { getAllMarkElements } from '../utils/index.js';
+import { Line } from '../components/Line/index.js';
+import { Scatter } from '../lab/components/Scatter/index.js';
+import { BarElement, ChartChildElement, LineElement, ScatterElement } from '../types/index.js';
+import { getAllMarkElements, getElementDisplayName } from '../utils/index.js';
 import { ChartContainer } from './ChartContainer.js';
 
-type MappedMarkElement = { name: string; element: BarElement };
+type MappedMarkElement = { name: string; element: BarElement | LineElement | ScatterElement };
 
 export type MarkMouseInputDetail = {
   markName?: string;
+  hoverSignal?: string;
   onMouseOver?: (datum: Datum) => void;
   onMouseOut?: (datum: Datum) => void;
 };
 
 export default function useMarkMouseInputDetails(children: ChartChildElement[]): MarkMouseInputDetail[] {
   const markElements = useMemo(() => {
-    return [...getAllMarkElements(createElement(ChartContainer, undefined, children), Bar, [])] as MappedMarkElement[];
+    return [
+      ...getAllMarkElements(createElement(ChartContainer, undefined, children), Bar, []),
+      ...getAllMarkElements(createElement(ChartContainer, undefined, children), Line, []),
+      ...getAllMarkElements(createElement(ChartContainer, undefined, children), Scatter, []),
+    ] as MappedMarkElement[];
   }, [children]);
 
   return useMemo(
@@ -36,12 +43,14 @@ export default function useMarkMouseInputDetails(children: ChartChildElement[]):
       markElements
         .filter((mark) => {
           const props = mark.element.props;
-          return props.onMouseOver || props.onMouseOut;
+          return getElementDisplayName(mark.element) === Line.displayName || props.onMouseOver || props.onMouseOut;
         })
         .map((mark) => {
           const props = mark.element.props;
           return {
             markName: mark.name,
+            hoverSignal:
+              getElementDisplayName(mark.element) === Line.displayName ? `${mark.name}_hoveredItem` : undefined,
             onMouseOver: props.onMouseOver,
             onMouseOut: props.onMouseOut,
           };

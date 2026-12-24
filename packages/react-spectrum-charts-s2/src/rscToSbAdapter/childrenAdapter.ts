@@ -27,6 +27,7 @@ import {
   ReferenceLineOptions,
   ScatterAnnotationOptions,
   ScatterPathOptions,
+  ScatterSizeLegendOptions,
   SegmentLabelOptions,
   TitleOptions,
   TrendlineAnnotationOptions,
@@ -37,29 +38,31 @@ import { Axis } from '../components/Axis/index.js';
 import { AxisThumbnail } from '../components/AxisThumbnail/index.js';
 import { Bar } from '../components/Bar/index.js';
 import { BarDirectLabel } from '../components/BarDirectLabel/index.js';
-import { ChartActionBar } from '../components/ChartActionBar/index.js';
+import { ChartActionBar } from '../lab/components/ChartActionBar/index.js';
 import { ChartInspect } from '../components/ChartInspect/index.js';
 import { ChartPopover } from '../components/ChartPopover/index.js';
+import { Donut } from '../components/Donut/index.js';
+import { DonutSummary } from '../components/DonutSummary/index.js';
 import { Legend } from '../components/Legend/index.js';
 import { Line } from '../components/Line/index.js';
 import { LineDirectLabel } from '../components/LineDirectLabel/index.js';
 import { LineForecast } from '../components/LineForecast/index.js';
 import { LinePointAnnotation } from '../components/LinePointAnnotation/index.js';
 import { ReferenceLine } from '../components/ReferenceLine/index.js';
+import { SegmentLabel } from '../components/SegmentLabel/index.js';
 import { Title } from '../components/Title/index.js';
 import {
   Area,
   Bullet,
   Combo,
-  Donut,
-  DonutSummary,
+  Histogram,
   Scatter,
   ScatterAnnotation,
   ScatterPath,
-  SegmentLabel,
+  ScatterSizeLegend,
   Trendline,
   TrendlineAnnotation,
-} from '../pre-alpha/index.js';
+} from '../lab/index.js';
 import {
   AreaProps,
   AxisProps,
@@ -73,6 +76,7 @@ import {
   ComboProps,
   DonutProps,
   DonutSummaryProps,
+  HistogramProps,
   LegendProps,
   LineForecastProps,
   LineDirectLabelProps,
@@ -81,6 +85,7 @@ import {
   ReferenceLineProps,
   ScatterAnnotationProps,
   ScatterPathProps,
+  ScatterSizeLegendProps,
   ScatterProps,
   SegmentLabelProps,
   TitleProps,
@@ -98,6 +103,7 @@ import { getChartInspectOptions } from './chartInspectAdapter.js';
 import { ChildrenToOptions } from './childOptions.types.js';
 import { getComboOptions } from './comboAdapter.js';
 import { getDonutOptions } from './donutAdapter.js';
+import { getHistogramOptions } from './histogramAdapter.js';
 import { getLegendOptions } from './legendAdapter.js';
 import { getLineOptions } from './lineAdapter.js';
 import { getScatterOptions } from './scatterAdapter.js';
@@ -122,6 +128,7 @@ export const childrenToOptions: ChildrenToOptions = (children) => {
   const referenceLines: ReferenceLineOptions[] = [];
   const scatterAnnotations: ScatterAnnotationOptions[] = [];
   const scatterPaths: ScatterPathOptions[] = [];
+  const scatterSizeLegends: ScatterSizeLegendOptions[] = [];
   const segmentLabels: SegmentLabelOptions[] = [];
   const titles: TitleOptions[] = [];
   const trendlineAnnotations: TrendlineAnnotationOptions[] = [];
@@ -185,6 +192,10 @@ export const childrenToOptions: ChildrenToOptions = (children) => {
         donutSummaries.push(child.props as DonutSummaryProps);
         break;
 
+      case Histogram.displayName:
+        marks.push(getHistogramOptions(child.props as HistogramProps, childrenToOptions));
+        break;
+
       case Legend.displayName:
         legends.push(getLegendOptions(child.props as LegendProps, childrenToOptions));
         break;
@@ -220,6 +231,9 @@ export const childrenToOptions: ChildrenToOptions = (children) => {
 
       case ScatterPath.displayName:
         scatterPaths.push(child.props as ScatterPathProps);
+        break;
+      case ScatterSizeLegend.displayName:
+        scatterSizeLegends.push(child.props as ScatterSizeLegendProps);
         break;
 
       case SegmentLabel.displayName:
@@ -268,6 +282,7 @@ export const childrenToOptions: ChildrenToOptions = (children) => {
     referenceLines,
     scatterAnnotations,
     scatterPaths,
+    scatterSizeLegends,
     segmentLabels,
     titles,
     trendlineAnnotations,

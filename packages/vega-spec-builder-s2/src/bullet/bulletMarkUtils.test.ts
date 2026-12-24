@@ -29,7 +29,7 @@ import { sampleOptionsColumn, sampleOptionsRow, sampleOptionsWithInspect } from 
 describe('getBulletMarks', () => {
   test('Should return the correct marks object for column mode', () => {
     const data = addMarks([], sampleOptionsColumn)[0] as GroupMark;
-    expect(data).toBeDefined;
+    expect(data).toBeDefined();
     expect(data?.marks).toHaveLength(4);
     expect(data?.marks?.[0]?.type).toBe('rect');
     expect(data?.marks?.[1]?.type).toBe('rule');
@@ -42,7 +42,7 @@ describe('getBulletMarks', () => {
 
   test('Should return the correct marks object for row mode', () => {
     const data = addMarks([], sampleOptionsRow)[0] as GroupMark;
-    expect(data).toBeDefined;
+    expect(data).toBeDefined();
     expect(data?.marks).toHaveLength(4);
     expect(data?.marks?.[0]?.type).toBe('rect');
     expect(data?.marks?.[1]?.type).toBe('rule');
@@ -90,13 +90,17 @@ describe('getBulletMarks', () => {
 });
 
 describe('getBulletMarkRect', () => {
+  test('Should key the rect by the row key field', () => {
+    expect(getBulletMarkRect(sampleOptionsColumn)).toHaveProperty('key', 'bullet0_rowKey');
+  });
+
   test('Should return the correct rect mark object', () => {
     const data = getBulletMarkRect(sampleOptionsColumn);
     expect(data).toBeDefined();
     expect(data.encode?.update).toBeDefined();
 
     // Expect the correct amount of fields in the update object
-    expect(Object.keys(data.encode?.update ?? {}).length).toBe(4);
+    expect(Object.keys(data.encode?.update ?? {}).length).toBe(10);
   });
 
   describe('getBulletMarkRect threshold color logic', () => {
@@ -112,7 +116,7 @@ describe('getBulletMarkRect', () => {
       };
 
       const rectMark = getBulletMarkRect(optionsWithThresholdColor);
-      expect(rectMark.encode?.enter?.fill).toEqual([{ field: 'barColor' }]);
+      expect(rectMark.encode?.update?.fill).toEqual([{ field: 'barColor' }]);
     });
 
     test('Uses default color field when thresholdBarColor is disabled or no thresholds exist', () => {
@@ -123,7 +127,7 @@ describe('getBulletMarkRect', () => {
       };
 
       const rectMark = getBulletMarkRect(optionsNoThresholds);
-      expect(rectMark.encode?.enter?.fill).toEqual([{ value: optionsNoThresholds.color }]);
+      expect(rectMark.encode?.update?.fill).toEqual([{ value: optionsNoThresholds.color }]);
     });
 
     test('Uses default color field when thresholdBarColor is disabled', () => {
@@ -138,7 +142,7 @@ describe('getBulletMarkRect', () => {
       };
 
       const rectMark = getBulletMarkRect(optionsNoThresholds);
-      expect(rectMark.encode?.enter?.fill).toEqual([{ value: optionsNoThresholds.color }]);
+      expect(rectMark.encode?.update?.fill).toEqual([{ value: optionsNoThresholds.color }]);
     });
 
     test('Uses default color field when thresholdBarColor is disabled and no thresholds exist', () => {
@@ -149,7 +153,7 @@ describe('getBulletMarkRect', () => {
       };
 
       const rectMark = getBulletMarkRect(optionsNoThresholds);
-      expect(rectMark.encode?.enter?.fill).toEqual([{ value: optionsNoThresholds.color }]);
+      expect(rectMark.encode?.update?.fill).toEqual([{ value: optionsNoThresholds.color }]);
     });
   });
 });
@@ -159,7 +163,15 @@ describe('getBulletMarkTarget', () => {
     const data = getBulletMarkTarget(sampleOptionsColumn);
     expect(data).toBeDefined();
     expect(data.encode?.update).toBeDefined();
-    expect(Object.keys(data.encode?.update ?? {}).length).toBe(3);
+    expect(Object.keys(data.encode?.update ?? {}).length).toBe(5);
+  });
+
+  test('Should hide the target line when the target value is missing', () => {
+    const data = getBulletMarkTarget(sampleOptionsColumn);
+    expect(data.encode?.update).toHaveProperty('strokeOpacity', [
+      { test: `!isValid(datum.${sampleOptionsColumn.target})`, value: 0 },
+      { value: 1 },
+    ]);
   });
 });
 
@@ -168,7 +180,7 @@ describe('getBulletMarkLabel', () => {
     const data = getBulletMarkLabel(sampleOptionsColumn);
     expect(data).toBeDefined();
     expect(data.encode?.update).toBeDefined();
-    expect(Object.keys(data.encode?.update ?? {}).length).toBe(2);
+    expect(Object.keys(data.encode?.update ?? {}).length).toBe(3);
   });
 });
 
@@ -177,7 +189,7 @@ describe('getBulletMarkValueLabel', () => {
     const data = getBulletMarkValueLabel(sampleOptionsColumn);
     expect(data).toBeDefined();
     expect(data.encode?.update).toBeDefined();
-    expect(Object.keys(data.encode?.update ?? {}).length).toBe(2);
+    expect(Object.keys(data.encode?.update ?? {}).length).toBe(3);
   });
 
   test('Should apply numberFormat specifier to metric and target values', () => {
@@ -187,8 +199,8 @@ describe('getBulletMarkValueLabel', () => {
     const metricValueLabel = marksGroup.marks?.find((mark) => mark.name === `${options.name}ValueLabel`);
     expect(metricValueLabel).toBeDefined();
 
-    if (metricValueLabel?.encode?.enter?.text) {
-      const textEncode = metricValueLabel.encode.enter.text;
+    if (metricValueLabel?.encode?.update?.text) {
+      const textEncode = metricValueLabel.encode.update.text;
       if (typeof textEncode === 'object' && 'signal' in textEncode) {
         expect(textEncode.signal).toContain(`format(datum.${options.metric}, '$,.2f')`);
       }
@@ -197,8 +209,8 @@ describe('getBulletMarkValueLabel', () => {
     const TargetValueLabel = marksGroup.marks?.find((mark) => mark.name?.includes('TargetValueLabel'));
     expect(TargetValueLabel).toBeDefined();
 
-    if (TargetValueLabel?.encode?.enter?.text) {
-      const textEncode = TargetValueLabel.encode.enter.text;
+    if (TargetValueLabel?.encode?.update?.text) {
+      const textEncode = TargetValueLabel.encode.update.text;
       if (typeof textEncode === 'object' && 'signal' in textEncode) {
         expect(textEncode.signal).toContain(`format(datum.${options.target}, '$,.2f')`);
       }
@@ -286,6 +298,18 @@ describe('getBulletAxes', () => {
     const options = { ...sampleOptionsColumn };
     const axes = addAxes([], options);
     expect(axes).toStrictEqual([]);
+  });
+
+  test('Should return the scale axis when showTargetValue is true but showTarget is false', () => {
+    const options = { ...sampleOptionsColumn, metricAxis: true, showTarget: false, showTargetValue: true };
+    const axes = addAxes([], options);
+    expect(axes.find((axis) => axis.orient === 'bottom')).toBeDefined();
+  });
+
+  test('Should not return the scale axis when the target value label is shown', () => {
+    const options = { ...sampleOptionsColumn, metricAxis: true, showTarget: true, showTargetValue: true };
+    const axes = addAxes([], options);
+    expect(axes.find((axis) => axis.orient === 'bottom')).toBeUndefined();
   });
 
   test('Should return the scale axis when axis is true, row mode is enabled, and showtarget is false', () => {
@@ -460,8 +484,8 @@ describe('getBulletMarkTrack', () => {
     const data = getBulletTrack(options);
     expect(data).toBeDefined();
     expect(data.encode?.update).toBeDefined();
-    expect(Object.keys(data.encode?.update ?? {}).length).toBe(4);
-    expect(Object.keys(data.encode?.enter ?? {}).length).toBe(5);
+    expect(Object.keys(data.encode?.update ?? {}).length).toBe(8);
+    expect(Object.keys(data.encode?.enter ?? {}).length).toBe(1);
     expect(data.encode?.update?.width).toBeDefined();
     expect(data.encode?.update?.width).toStrictEqual({ signal: 'width' });
   });
@@ -498,9 +522,9 @@ describe('ChartInspect support', () => {
     const rectMark = getBulletMarkRect(sampleOptionsWithInspect);
     const targetMark = getBulletMarkTarget(sampleOptionsWithInspect);
     expect(rectMark.interactive).toBe(true);
-    expect(rectMark.encode?.enter?.tooltip).toBeDefined();
+    expect(rectMark.encode?.update?.tooltip).toBeDefined();
     expect(targetMark.interactive).toBe(true);
-    expect(targetMark.encode?.enter?.tooltip).toBeDefined();
+    expect(targetMark.encode?.update?.tooltip).toBeDefined();
   });
 
   test('addMarks includes a hover area mark when chartInspects and track are both present', () => {
@@ -534,6 +558,17 @@ describe('ChartInspect support', () => {
       thresholds: [{ thresholdMax: 100, fill: 'red' }],
     });
     expect(hoverArea.encode?.update?.height).toStrictEqual({ signal: 'bulletThresholdHeight' });
+    expect(hoverArea.encode?.update?.y).toStrictEqual({ signal: 'bulletGroupHeight - 3 - bulletThresholdHeight' });
+  });
+
+  test('getBulletHoverArea ignores showTargetValue when thresholds are present and showTarget is false', () => {
+    const hoverArea = getBulletHoverArea({
+      ...sampleOptionsWithInspect,
+      showTarget: false,
+      showTargetValue: true,
+      track: false,
+      thresholds: [{ thresholdMax: 100, fill: 'red' }],
+    });
     expect(hoverArea.encode?.update?.y).toStrictEqual({ signal: 'bulletGroupHeight - 3 - bulletThresholdHeight' });
   });
 
@@ -607,7 +642,7 @@ describe('Number format integration in marks', () => {
     const options = { ...sampleOptionsColumn, numberFormat: 'shortNumber' };
     const valueLabelMark = getBulletMarkValueLabel(options);
 
-    const textEncode = valueLabelMark.encode?.enter?.text;
+    const textEncode = valueLabelMark.encode?.update?.text;
     expect(textEncode).toBeDefined();
 
     if (Array.isArray(textEncode)) {
@@ -620,7 +655,7 @@ describe('Number format integration in marks', () => {
     const options = { ...sampleOptionsColumn, numberFormat: 'currency' };
     const valueLabelMark = getBulletMarkValueLabel(options);
 
-    const textEncode = valueLabelMark.encode?.enter?.text;
+    const textEncode = valueLabelMark.encode?.update?.text;
     expect(textEncode).toBeDefined();
 
     if (Array.isArray(textEncode)) {
@@ -637,7 +672,7 @@ describe('Number format integration in marks', () => {
     };
     const targetLabelMark = getBulletMarkTargetValueLabel(options);
 
-    const textEncode = targetLabelMark.encode?.enter?.text;
+    const textEncode = targetLabelMark.encode?.update?.text;
     expect(textEncode).toBeDefined();
 
     if (typeof textEncode === 'object' && 'signal' in textEncode) {
@@ -654,7 +689,7 @@ describe('Number format integration in marks', () => {
     };
     const targetLabelMark = getBulletMarkTargetValueLabel(options);
 
-    const textEncode = targetLabelMark.encode?.enter?.text;
+    const textEncode = targetLabelMark.encode?.update?.text;
     expect(textEncode).toBeDefined();
 
     if (typeof textEncode === 'object' && 'signal' in textEncode) {
@@ -671,7 +706,7 @@ describe('Number format integration in marks', () => {
     };
     const targetLabelMark = getBulletMarkTargetValueLabel(options);
 
-    const textEncode = targetLabelMark.encode?.enter?.text;
+    const textEncode = targetLabelMark.encode?.update?.text;
     expect(textEncode).toBeDefined();
 
     if (typeof textEncode === 'object' && 'signal' in textEncode) {

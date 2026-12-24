@@ -41,12 +41,15 @@ import {
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
 import { getPopovers } from '../chartPopover/chartPopoverUtils.js';
-import { getLineDrawInXEncoding, getLineDrawInYEncoding } from '../marks/drawInAnimationUtils.js'
+import { getLineGeometryClip } from '../marks/drawInAnimationUtils.js';
 import {
   getColorProductionRule,
   getColorProductionRuleSignalString,
+  getCursor,
+  getInspectEncoding,
   getItemHoverArea,
   getOpacityProductionRule,
+  getSeriesFacet,
   getStrokeDashProductionRule,
   getVoronoiPath,
   getXProductionRule,
@@ -105,14 +108,12 @@ export const getLineGradientMark = (lineMarkOptions: LineMarkOptions, dataSource
     from: { data: dataSource },
     interactive: false,
     encode: {
-      enter: {
+      update: {
         y: getLineYEncoding(lineMarkOptions, metric),
         y2: { signal: 'height' },
-        defined: { signal: `isValid(datum["${metric}"])` },
         ...getGradientFillEncoding(lineMarkOptions),
-      },
-      update: {
         x: getXProductionRule(scaleType, dimension),
+        defined: { signal: `isValid(datum[${JSON.stringify(metric)}]) && isFinite(datum[${JSON.stringify(metric)}])` },
         opacity: [
           {
             test: `length(domain('${COLOR_SCALE}')) > 1 || length(domain('${LINE_TYPE_SCALE}')) > 1 || length(domain('${OPACITY_SCALE}')) > 1`,
@@ -210,7 +211,6 @@ export const getLineMark = (lineMarkOptions: LineMarkOptions, dataSource: string
     scaleType,
     primarySeries,
     interpolate,
-    isDrawInAnimate,
   } = lineMarkOptions;
   const popovers = getPopovers(chartPopovers ?? [], name);
   const popoverWithDimensionHighlightExists = popovers.some(
@@ -225,18 +225,17 @@ export const getLineMark = (lineMarkOptions: LineMarkOptions, dataSource: string
     interactive: false,
     encode: {
       enter: {
-        ...(isDrawInAnimate ? {} : { y: getLineYEncoding(lineMarkOptions, metric) }),
-        stroke: getStrokeEncoding(primarySeries, otherSeriesColor, color, colorScheme),
         strokeCap: { value: lineCap },
+      },
+      update: {
+        y: getLineYEncoding(lineMarkOptions, metric),
+        stroke: getStrokeEncoding(primarySeries, otherSeriesColor, color, colorScheme),
         strokeDash: alternateSegmentKey
           ? getAlternateSegmentStrokeDash(name, lineType, alternateSegmentLineType)
           : getStrokeDashProductionRule(lineType),
         strokeOpacity: getOpacityProductionRule(opacity),
-      },
-      update: {
-        // x and strokeWidth must be in update: x changes on resize, strokeWidth changes on hover
-        x: isDrawInAnimate ? getLineDrawInXEncoding(lineMarkOptions) : getXProductionRule(scaleType, dimension),
-        ...(isDrawInAnimate ? { y: getLineDrawInYEncoding(lineMarkOptions) } : {}),
+        x: getXProductionRule(scaleType, dimension),
+        defined: { signal: `isValid(datum[${JSON.stringify(metric)}]) && isFinite(datum[${JSON.stringify(metric)}])` },
         ...(popoverWithDimensionHighlightExists ? {} : { opacity: getLineOpacity(lineMarkOptions) }),
         ...(interpolate ? { interpolate: { value: interpolate } } : {}),
         strokeWidth: getLineStrokeWidth(lineMarkOptions),
@@ -264,10 +263,15 @@ export const getLineOpacityRules = ({
   interactiveMarkName,
   popoverMarkName,
   isHighlightedByGroup,
-  highlightedItem,
+  interactionMode,
 }: LineMarkOptions): ProductionRule<NumericValueRef> => {
-  if (!interactiveMarkName && highlightedItem === undefined) return [DEFAULT_OPACITY_RULE];
   const strokeOpacityRules: ProductionRule<NumericValueRef> = [];
+  if (interactionMode === 'adaptive') {
+    strokeOpacityRules.push({
+      test: `${interactiveMarkName}_${HOVERED_ITEM} && ${interactiveMarkName}_${HOVERED_ITEM}.rscHoverTarget === 'dimension'`,
+      value: 1,
+    });
+  }
 
   if (interactiveMarkName) {
     if (isHighlightedByGroup) {
@@ -315,21 +319,46 @@ export const getLineOpacityRules = ({
 };
 
 /**
+ * Checks whether hovering highlights every series at the hovered dimension value.
+ * @param lineMarkOptions
+ * @returns boolean
+ */
+export const isLineHighlightedByDimension = ({
+  chartInspects,
+  chartPopovers,
+  dimensionHover,
+}: Pick<LineMarkOptions, 'chartInspects' | 'chartPopovers' | 'dimensionHover'>): boolean =>
+  Boolean(dimensionHover) ||
+  Boolean(chartInspects?.some(({ highlightBy }) => highlightBy === 'dimension')) ||
+  Boolean(chartPopovers?.some(({ UNSAFE_highlightBy }) => UNSAFE_highlightBy === 'dimension'));
+
+/**
  * Gets the production rules for strokeWidth
  */
 export const getLineStrokeWidth = ({
+  chartInspects,
+  chartPopovers,
+  dimensionHover,
   displayOnHover,
   comboSiblingNames,
   interactiveMarkName,
   popoverMarkName,
   isHighlightedByGroup,
-  highlightedItem,
+  seriesIds,
+  interactionMode,
 }: LineMarkOptions): ProductionRule<NumericValueRef> => {
-  // No interactivity -> use default (no hover)
-  if ((!interactiveMarkName || displayOnHover) && highlightedItem === undefined) return [DEFAULT_STROKE_WIDTH_RULE];
+  // Thickening emphasizes one series over others, so a single series never thickens
+  if (seriesIds && seriesIds.length <= 1) return [DEFAULT_STROKE_WIDTH_RULE];
+  const highlightsByDimension = isLineHighlightedByDimension({ chartInspects, chartPopovers, dimensionHover });
   const strokeWidthRules: ProductionRule<NumericValueRef> = [];
+  if (interactionMode === 'adaptive') {
+    strokeWidthRules.push({
+      test: `${interactiveMarkName}_${HOVERED_ITEM} && ${interactiveMarkName}_${HOVERED_ITEM}.rscHoverTarget === 'dimension'`,
+      signal: CHART_SIZE_STROKE_WIDTH,
+    });
+  }
 
-  if (interactiveMarkName) {
+  if (interactiveMarkName && !displayOnHover && !highlightsByDimension) {
     if (isHighlightedByGroup) {
       strokeWidthRules.push({
         test: `length(data('${interactiveMarkName}_highlightedData'))`,
@@ -384,22 +413,29 @@ export const getLineStrokeWidth = ({
 export const getLineHoverMarks = (
   lineOptions: LineMarkOptions,
   dataSource: string,
-  secondaryHighlightedMetric?: string
+  secondaryHighlightedMetric?: string,
+  includeInteractiveMarks = true
 ): Mark[] => {
-  const { dimension, name, scaleType, showHoverLabel = true } = lineOptions;
+  const { dimension, interpolate, isHighlightedByGroup, name, scaleType, showHoverLabel = true } = lineOptions;
+  // highlighting by series (or other keys) emphasizes whole lines, not a single point
+  const highlightsBySeries = Boolean(isHighlightedByGroup) && !isLineHighlightedByDimension(lineOptions);
+  // a basis curve doesn't pass through the data, so points and their labels would sit off the line
+  const showsPoints = interpolate !== 'basis' && !highlightsBySeries;
   return [
     // vertical rule shown for the hovered or selected point
-    getHoverRule(dimension, name, scaleType),
+    ...(highlightsBySeries ? [] : [getHoverRule(dimension, name, scaleType)]),
     // if has popover or action bar, add selection point
-    ...(hasPopover(lineOptions) || hasActionBar(lineOptions) ? [getSelectionPoint(lineOptions)] : []),
+    ...(showsPoints && (hasPopover(lineOptions) || hasActionBar(lineOptions)) ? [getSelectionPoint(lineOptions)] : []),
     // hover or select point
-    getHighlightPoint(lineOptions),
+    ...(showsPoints ? [getHighlightPoint(lineOptions)] : []),
     // additional point that gets highlighted like the trendline or raw line point
-    ...(secondaryHighlightedMetric ? [getSecondaryHighlightPoint(lineOptions, secondaryHighlightedMetric)] : []),
+    ...(showsPoints && secondaryHighlightedMetric
+      ? [getSecondaryHighlightPoint(lineOptions, secondaryHighlightedMetric)]
+      : []),
     // hover value label: background halo + foreground text — omitted when showHoverLabel is false
-    ...(showHoverLabel ? getHoverValueLabelMarks(lineOptions) : []),
+    ...(showsPoints && showHoverLabel ? getHoverValueLabelMarks(lineOptions) : []),
     // get interactive marks for the line
-    ...getInteractiveMarks(dataSource, lineOptions),
+    ...(includeInteractiveMarks ? getInteractiveMarks(dataSource, lineOptions) : []),
   ];
 };
 
@@ -454,10 +490,10 @@ const getHoverRule = (dimension: string, name: string, scaleType: ScaleType): Ru
     encode: {
       enter: {
         y: { value: 0 },
-        y2: { signal: 'height' },
         strokeWidth: { value: 1 },
       },
       update: {
+        y2: { signal: 'height' },
         x: getXProductionRule(scaleType, dimension),
         opacity: { signal: `length(data('${name}_selectedData')) > 0 ? 0 : 1` },
       },
@@ -469,21 +505,23 @@ const getInteractiveMarks = (dataSource: string, lineOptions: LineMarkOptions): 
   const { interactionMode = DEFAULT_INTERACTION_MODE } = lineOptions;
 
   const inspectMarks = {
-    nearest: getVoronoiMarks,
-    item: getItemHoverMarks,
+    nearest: () => getVoronoiMarks(lineOptions, dataSource),
+    item: () => getItemHoverMarks(lineOptions, dataSource),
+    adaptive: () => getVoronoiMarks(lineOptions, dataSource),
   };
 
-  return inspectMarks[interactionMode](lineOptions, dataSource);
+  return inspectMarks[interactionMode]();
 };
 
 const getVoronoiMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark[] => {
   const { name } = lineOptions;
+  const adaptive = lineOptions.interactionMode === 'adaptive';
 
   return [
     // points used for the voronoi transform
-    getLinePointsForVoronoi(lineOptions, dataSource),
+    getLinePointsForVoronoi(lineOptions, adaptive ? `${name}_adaptiveBackground` : dataSource, adaptive),
     // voronoi transform used to get nearest point paths
-    getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`),
+    getVoronoiPath(lineOptions, `${name}_pointsForVoronoi`, adaptive),
   ];
 };
 
@@ -493,7 +531,7 @@ const getVoronoiMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark
  * @param dataSource - the name of the data source that will be used in the voronoi calculation
  * @returns SymbolMark
  */
-const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: string): Mark => {
+const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: string, dimensionOnly = false): Mark => {
   const { dimension, metric, name, pointSize, scaleType } = lineOptions;
 
   return {
@@ -504,18 +542,104 @@ const getLinePointsForVoronoi = (lineOptions: LineMarkOptions, dataSource: strin
     interactive: false,
     encode: {
       enter: {
-        y: getLineYEncoding(lineOptions, metric),
         fill: { value: 'transparent' },
         stroke: { value: 'transparent' },
-        // matches the highlight point's extent so hovering doesn't change the autosize bounds
-        size: getPointSizeEncoding(pointSize),
-        strokeWidth: { signal: CHART_SIZE_HOVER_STROKE_WIDTH },
       },
       update: {
+        y: getLineYEncoding(lineOptions, metric),
+        // matches the highlight point's extent so hovering doesn't change the autosize bounds
+        size: dimensionOnly ? { value: 0 } : getPointSizeEncoding(pointSize),
+        strokeWidth: dimensionOnly ? { value: 0 } : { signal: CHART_SIZE_HOVER_STROKE_WIDTH },
         x: getXProductionRule(scaleType, dimension),
       },
     },
   };
+};
+
+export const getAdaptiveLineHoverMarks = (
+  options: LineMarkOptions,
+  source: string,
+  groupby: string[],
+  eligibleSource: string
+): Mark[] => {
+  const { name, metric, dimension, scaleType, interpolate, chartInspects = [], primarySeries, idKey } = options;
+  const points = `${name}_curvePoints`;
+  const target = `${name}_curveTarget`;
+  const pointSource = `${name}_curvePointData`;
+  const eligible = `indata('${eligibleSource}', ${JSON.stringify(idKey)}, datum[${JSON.stringify(idKey)}])`;
+  const primary = primarySeries !== undefined ? ` && !(${getPrimarySeriesOtherExpr(primarySeries, 'datum')})` : '';
+  const y = getLineYEncoding(options, metric);
+  return [
+    {
+      name: `${name}_curveTargets`,
+      type: 'group',
+      clip: true,
+      ...getSeriesFacet(`${name}_curveFacet`, source, [...new Set([...groupby, SERIES_ID])]),
+      encode: { update: { width: { signal: 'width' }, height: { signal: 'height' } } },
+      data: [
+        {
+          name: pointSource,
+          source: `${name}_curveFacet`,
+          transform: [
+            { type: 'filter', expr: eligible + primary },
+            { type: 'formula', as: 'rscHoverTarget', expr: "'item'" },
+          ],
+        },
+      ],
+      signals: [
+        {
+          name: `${name}_${HOVERED_ITEM}`,
+          push: 'outer',
+          on: [
+            { events: `@${target}:mouseover, @${target}:mousemove`, update: 'rscLinePoint(group(), x())' },
+            { events: `@${target}:mouseout`, update: 'null' },
+          ],
+        },
+      ],
+      marks: [
+        {
+          name: points,
+          role: 'rsc-line-hover-points',
+          type: 'symbol',
+          from: { data: pointSource },
+          interactive: false,
+          encode: {
+            update: {
+              x: getXProductionRule(scaleType, dimension),
+              y,
+              size: { value: 0 },
+              opacity: { value: 0 },
+              tooltip: getInspectEncoding(chartInspects, name, false),
+            },
+          },
+        },
+        {
+          name: target,
+          role: 'rsc-line-hover-curve',
+          type: 'area',
+          from: { data: `${name}_curveFacet` },
+          encode: {
+            update: {
+              x: getXProductionRule(scaleType, dimension),
+              y,
+              y2: y,
+              defined: {
+                signal: `isValid(datum[${JSON.stringify(metric)}]) && isFinite(datum[${JSON.stringify(metric)}])`,
+              },
+              stroke: { signal: `length(data('${pointSource}')) ? 'transparent' : null` },
+              strokeWidth: { value: 8 },
+              strokeCap: { value: 'round' },
+              strokeJoin: { value: 'round' },
+              fill: { value: null },
+              cursor: getCursor(options.chartPopovers ?? [], options.hasOnClick, options.chartActionBars),
+              tooltip: { signal: chartInspects.length > 0 ? 'true' : 'null' },
+              ...(interpolate ? { interpolate: { value: interpolate } } : {}),
+            },
+          },
+        },
+      ],
+    },
+  ];
 };
 
 const getItemHoverMarks = (lineOptions: LineMarkOptions, dataSource: string): Mark[] => {
@@ -545,9 +669,18 @@ export const getHighlightedSeriesOpacityRules = (markOptions: {
   interactiveMarkName?: string;
   isHighlightedByGroup?: boolean;
   legendHighlightSignals?: string[];
+  interactionMode?: NonNullable<LineMarkOptions['interactionMode']>;
 }): ProductionRule<NumericValueRef> => {
   const { interactiveMarkName, isHighlightedByGroup, legendHighlightSignals } = markOptions;
   return [
+    ...(markOptions.interactionMode === 'adaptive' && interactiveMarkName
+      ? [
+          {
+            test: `${interactiveMarkName}_${HOVERED_ITEM} && ${interactiveMarkName}_${HOVERED_ITEM}.rscHoverTarget === 'dimension'`,
+            value: 1,
+          },
+        ]
+      : []),
     ...(interactiveMarkName
       ? [
           isHighlightedByGroup
@@ -609,13 +742,8 @@ export const getLineHighlightOverlayGroup = (
     name: `${name}_highlightOverlay_group`,
     type: 'group',
     interactive: false,
-    from: {
-      facet: {
-        name: `${name}_highlightOverlay_facet`,
-        data: facetData,
-        groupby: facetGroupby,
-      },
-    },
+    ...getLineGeometryClip(markOptions),
+    ...getSeriesFacet(`${name}_highlightOverlay_facet`, facetData, facetGroupby),
     marks: [overlayLineMark],
   };
 };

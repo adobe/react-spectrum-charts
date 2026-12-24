@@ -26,7 +26,7 @@ import {
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
-import { getTableData } from '../data/dataUtils.js';
+import { getDatumFieldExpr, getTableData } from '../data/dataUtils.js';
 import { addFieldToFacetScaleDomain } from '../scale/scaleSpecBuilder.js';
 import { addHighlightSignalLegendHoverEvents, getGenericValueSignal } from '../signal/signalSpecBuilder.js';
 import { getLineWidthPixelsFromLineWidth, getPathFromSymbolShape, getStrokeDashFromLineType } from '../specUtils.js';
@@ -44,7 +44,11 @@ import {
   UserMeta,
 } from '../types/index.js';
 import { getFacets, getFacetsFromKeys } from './legendFacetUtils.js';
-import { injectLegendHoverIntoData, setHoverOpacityForMarks, setHoverStrokeWidthForMarks } from './legendHighlightUtils.js';
+import {
+  injectLegendHoverIntoData,
+  setHoverOpacityForMarks,
+  setHoverStrokeWidthForMarks,
+} from './legendHighlightUtils.js';
 import { Facet, getColumns, getEncodings, getHiddenEntriesFilter, getSymbolType } from './legendUtils.js';
 
 export const addLegend = produce<
@@ -146,8 +150,8 @@ export const addLegend = produce<
       legends.push(getCategoricalLegend(ordinalFacets, legendOptions, spec.usermeta));
     }
 
-    // continuous legends cannot be combined with any other legends
-    for (const facet of continuousFacets) {
+    // continuous legends cannot be combined with any other legends; the size scale's legend is ScatterSizeLegend
+    for (const facet of continuousFacets.filter(({ facetType }) => facetType !== SYMBOL_SIZE_SCALE)) {
       // add the legend
       legends.push(getContinuousLegend(facet, legendOptions));
     }
@@ -222,6 +226,12 @@ const getCategoricalLegend = (facets: Facet[], options: LegendSpecOptions, userM
     columns: getColumns(position, name, labelLimit),
     labelLimit,
   };
+  // Empty Vega legends have invalid bounds and must not participate in chart layout.
+  if (options.hiddenEntries.length) {
+    const hasEntries = `length(domain('${name}Entries')) > 0`;
+    legend.orient = { signal: `${hasEntries} ? '${position}' : 'none'` };
+    if (title !== undefined) legend.title = { signal: `${hasEntries} ? ${JSON.stringify(title)} : null` };
+  }
   if (titleLimit !== undefined) legend.titleLimit = titleLimit;
   return legend;
 };
@@ -287,7 +297,7 @@ const addMarks = produce<Mark[], [LegendSpecOptions]>((marks, { highlight, keys,
 export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }]>(
   (data, { facets, hiddenEntries, highlight, keys, name }) => {
     // expression for combining all the facets into a single key
-    const expr = facets.map((facet) => `datum.${facet}`).join(' + " | " + ');
+    const expr = facets.map(getDatumFieldExpr).join(' + " | " + ');
     data.push({
       name: `${name}Aggregate`,
       source: 'table',
@@ -338,19 +348,18 @@ export const addData = produce<Data[], [LegendSpecOptions & { facets: string[] }
       tableData.transform.push({
         type: 'formula',
         as: `${name}_${GROUP_ID}`,
-        expr: keys.map((key) => `datum.${key}`).join(' + " | " + '),
+        expr: keys.map(getDatumFieldExpr).join(' + " | " + '),
       });
     }
 
-    // add legend hovered series to the trendline and metric range highlighted data
-    const highlightedDataSets = data.filter((data) => /.*(Trendline|MetricRange).*highlightedData$/.test(data.name));
-    for (const data of highlightedDataSets) {
-      if (data.transform?.[0] && 'expr' in data.transform[0]) {
-        data.transform[0].expr += ` || datum.${SERIES_ID} === ${name}_${HOVERED_SERIES}`;
-      }
-    }
-
     if (highlight) {
+      // Only highlighting legends create the hovered-series signal.
+      const highlightedDataSets = data.filter((data) => /.*(Trendline|MetricRange).*highlightedData$/.test(data.name));
+      for (const data of highlightedDataSets) {
+        if (data.transform?.[0] && 'expr' in data.transform[0]) {
+          data.transform[0].expr += ` || datum.${SERIES_ID} === ${name}_${HOVERED_SERIES}`;
+        }
+      }
       injectLegendHoverIntoData(name, data, keys);
     }
   }

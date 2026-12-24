@@ -17,3 +17,4 @@ export * from './specUtils.js';
 export * from './types/index.js';
 export * from './expressionFunctions/index.js';
 export * from './vegaEmbedUtils.js';
+export { getLineHoverPoint } from './line/adaptiveHoverUtils.js';

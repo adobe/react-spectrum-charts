@@ -13,7 +13,9 @@ import {
   AreaEncodeEntry,
   ArrayValueRef,
   ColorValueRef,
+  Compare,
   EncodeEntry,
+  FromFacet,
   GroupMark,
   NumericValueRef,
   PathMark,
@@ -23,19 +25,22 @@ import {
 } from 'vega';
 
 import {
+  AnimationType,
   BACKGROUND_COLOR,
   CHART_SIZE_FONT_SIZE,
   COLOR_SCALE,
-  COMPONENT_NAME,
+  DEFAULT_ANIMATION_TYPES,
   DEFAULT_OPACITY_RULE,
   DEFAULT_TRANSFORMED_TIME_DIMENSION,
   FADE_FACTOR,
+  FIRST_MARK_ID,
   HOVER_SHAPE,
   HOVER_SHAPE_COUNT,
   HOVER_SIZE,
   LINEAR_COLOR_SCALE,
   LINE_TYPE_SCALE,
   LINE_WIDTH_SCALE,
+  MARK_ID,
   OPACITY_SCALE,
   SELECTED_GROUP,
   SELECTED_ITEM,
@@ -43,7 +48,10 @@ import {
 } from '@spectrum-charts/core-s2/constants';
 import { getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
-import { addHoveredItemOpacityRules } from '../chartInspect/chartInspectUtils.js';
+import {
+  addHoveredItemOpacityRules,
+  getControlledHighlightedItemOpacityRule,
+} from '../chartInspect/chartInspectUtils.js';
 import { LineMarkOptions } from '../line/lineUtils.js';
 import { getScaleName } from '../scale/scaleSpecBuilder.js';
 import {
@@ -54,8 +62,8 @@ import {
 import {
   BarSpecOptions,
   ChartActionBarOptions,
-  ChartPopoverOptions,
   ChartInspectOptions,
+  ChartPopoverOptions,
   ColorFacet,
   ColorScheme,
   DonutSpecOptions,
@@ -74,6 +82,29 @@ import {
   VennSpecOptions,
 } from '../types/index.js';
 import { getHoverMarkName } from './hoverMarkUtils.js';
+
+/**
+ * Gets a series facet whose groups are drawn in first-row order, so re-shown series keep their z-order.
+ * @param name facet name
+ * @param data source data name
+ * @param groupby facet fields
+ * @returns group mark from and sort
+ */
+export const getSeriesFacet = (
+  name: string,
+  data: string,
+  groupby: string | string[]
+): { from: FromFacet; sort: Compare } => ({
+  from: {
+    facet: {
+      name,
+      data,
+      groupby,
+      aggregate: { fields: [MARK_ID], ops: ['min'], as: [FIRST_MARK_ID] },
+    },
+  },
+  sort: { field: `datum.${FIRST_MARK_ID}` },
+});
 
 /**
  * If a popover, action bar, or hasOnClick exists on the mark, then set the cursor to a pointer.
@@ -104,10 +135,9 @@ export function getInspectEncoding(
   // skip annotations
   if (chartInspects.length) {
     const datumRef = nestedDatum ? 'datum.datum' : 'datum';
-    const componentInfo = `{'${COMPONENT_NAME}': '${name}'}`;
     const metaDataPart = metaData ? `, ${JSON.stringify(metaData)}` : '';
     const defaultInspectSignal = {
-      signal: `merge(${datumRef}, ${componentInfo}${metaDataPart})`,
+      signal: `inspectDatum(${datumRef}, '${name}'${metaDataPart})`,
     };
     // if the inspect has an excludeDataKey option, then disable the inspect where that key is present
     const excludeDataKeys = chartInspects[0].excludeDataKeys;
@@ -136,6 +166,30 @@ export const getBorderStrokeEncodings = (isStacked: boolean, isArea = false): Ar
 };
 
 /**
+ * Whether hover animates: `animations={false}` turns it off, otherwise `animationTypes` and interactivity decide.
+ * @param animations
+ * @param animationTypes
+ * @param isInteractive whether the mark responds to hover or is highlighted
+ * @returns boolean
+ */
+export const isHoverAnimationEnabled = (
+  animations: boolean | undefined,
+  animationTypes: AnimationType[] | undefined,
+  isInteractive: boolean
+): boolean => animations !== false && (animationTypes ?? DEFAULT_ANIMATION_TYPES).includes('hover') && isInteractive;
+
+/**
+ * Whether draw-in animates: `animations={false}` turns it off, otherwise `animationTypes` decides.
+ * @param animations
+ * @param animationTypes
+ * @returns boolean
+ */
+export const isDrawInAnimationEnabled = (
+  animations: boolean | undefined,
+  animationTypes: AnimationType[] | undefined
+): boolean => animations !== false && (animationTypes ?? DEFAULT_ANIMATION_TYPES).includes('drawIn');
+
+/**
  * Checks if there are any inspects, popovers, or action bars on the mark
  * @param children
  * @returns
@@ -146,12 +200,15 @@ export const isInteractive = (options: {
   chartInspects?: ChartInspectOptions[];
   hasOnClick?: boolean;
   hasOnContextMenu?: boolean;
+  hasOnMouseInput?: boolean;
+  hasMouseInteraction?: boolean;
   metricRanges?: MetricRangeOptions[];
   segmentLabels?: SegmentLabelOptions[];
   trendlines?: TrendlineOptions[];
 }): boolean => {
   const hasOnClick = 'hasOnClick' in options && options.hasOnClick;
   const hasOnContextMenu = 'hasOnContextMenu' in options && options.hasOnContextMenu;
+  const hasMouseInteraction = 'hasMouseInteraction' in options && options.hasMouseInteraction;
   const metricRanges = ('metricRanges' in options && options.metricRanges) || [];
   const segmentLabels = ('segmentLabels' in options && options.segmentLabels) || [];
   const trendlines = ('trendlines' in options && options.trendlines) || [];
@@ -159,6 +216,8 @@ export const isInteractive = (options: {
   return (
     hasOnClick ||
     hasOnContextMenu ||
+    options.hasOnMouseInput ||
+    hasMouseInteraction ||
     hasActionBar(options) ||
     hasPopover(options) ||
     hasInspect(options) ||
@@ -339,11 +398,11 @@ export const getPointsForVoronoi = (
     interactive: false,
     encode: {
       enter: {
-        y: getYProductionRule(metricAxis, metric),
         fill: { value: 'transparent' },
         stroke: { value: 'transparent' },
       },
       update: {
+        y: getYProductionRule(metricAxis, metric),
         x: getXProductionRule(scaleType, dimension),
       },
     },
@@ -356,7 +415,11 @@ export const getPointsForVoronoi = (
  * @param dataSource name of the point data source the voronoi is based on
  * @returns PathMark
  */
-export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions, dataSource: string): PathMark => {
+export const getVoronoiPath = (
+  markOptions: LineMarkOptions | ScatterSpecOptions,
+  dataSource: string,
+  dimensionOnly = false
+): PathMark => {
   const { chartPopovers, chartInspects, name: markName } = markOptions;
   const chartActionBars = 'chartActionBars' in markOptions ? markOptions.chartActionBars : undefined;
   const hasOnClick = 'hasOnClick' in markOptions && markOptions.hasOnClick;
@@ -370,9 +433,9 @@ export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions
         fill: { value: 'transparent' },
         stroke: { value: 'transparent' },
         isVoronoi: { value: true },
-        tooltip: getInspectEncoding(chartInspects ?? [], markName, true),
       },
       update: {
+        tooltip: getInspectEncoding(chartInspects ?? [], markName, true),
         cursor: getCursor(chartPopovers ?? [], hasOnClick, chartActionBars),
       },
     },
@@ -380,7 +443,7 @@ export const getVoronoiPath = (markOptions: LineMarkOptions | ScatterSpecOptions
       {
         type: 'voronoi',
         x: `datum.x`,
-        y: `datum.y`,
+        y: dimensionOnly ? { expr: '0' } : 'datum.y',
         // on initial render, width/height could be 0 which causes problems
         size: [{ signal: 'max(width, 1)' }, { signal: 'max(height, 1)' }],
       },
@@ -411,6 +474,7 @@ export const getItemHoverArea = (
   return {
     name: `${name}_hoverGroup`,
     type: 'group',
+    clip: true,
     marks: getHoverSizes().map((size, i) => ({
       name: getHoverMarkName(name, i),
       type: 'symbol',
@@ -418,13 +482,13 @@ export const getItemHoverArea = (
       encode: {
         enter: {
           shape: { value: HOVER_SHAPE },
-          y: yEncoding,
           fill: { value: 'transparent' },
           stroke: { value: 'transparent' },
-          tooltip: getInspectEncoding(chartInspects, name, false),
-          size: getHoverSizeSignal(size),
         },
         update: {
+          y: yEncoding,
+          tooltip: getInspectEncoding(chartInspects, name, false),
+          size: getHoverSizeSignal(size),
           x: getXProductionRule(scaleType, dimension),
         },
       },
@@ -447,12 +511,12 @@ const getHoverSizeSignal = (size: number): SignalRef => ({
 export const getMarkOpacity = (
   options: BarSpecOptions | DonutSpecOptions | VennSpecOptions
 ): ({ test?: string } & NumericValueRef)[] => {
-  const { highlightedItem, idKey, name: markName } = options;
+  const { idKey, name: markName } = options;
   const rules: ({ test?: string } & NumericValueRef)[] = [DEFAULT_OPACITY_RULE];
 
-  // if there aren't any interactive components, then we don't need to add special opacity rules
-  if (!isInteractive(options) && highlightedItem === undefined) {
-    return rules;
+  // without interactive components, only the controlled highlight can fade marks
+  if (!isInteractive(options)) {
+    return [getControlledHighlightedItemOpacityRule(idKey), ...rules];
   }
 
   addHoveredItemOpacityRules(rules, options);
@@ -482,6 +546,8 @@ export const getInteractiveMarkName = (
     chartInspects?: ChartInspectOptions[];
     hasOnClick?: boolean;
     hasOnContextMenu?: boolean;
+    hasOnMouseInput?: boolean;
+    hasMouseInteraction?: boolean;
     highlightedItem?: HighlightedItem;
     metricRanges?: MetricRangeOptions[];
     trendlines?: TrendlineOptions[];
@@ -489,7 +555,7 @@ export const getInteractiveMarkName = (
   name: string
 ): string | undefined => {
   // if the line has an interactive component, this line is the target for the interactive component
-  if (isInteractive(options) || options.highlightedItem !== undefined) {
+  if (isInteractive(options)) {
     return name;
   }
   // if there is a trendline with an interactive component on the line, then the trendline is the target for the interactive component

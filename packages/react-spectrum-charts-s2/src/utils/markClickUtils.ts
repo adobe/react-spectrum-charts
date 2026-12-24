@@ -11,10 +11,18 @@
  */
 import { RefObject } from 'react';
 
+import * as vega from 'vega';
 import { Item, Scene, SceneGroup, SceneItem, ScenegraphEvent, View } from 'vega';
 
-import { COMPONENT_NAME, DIMENSION_FIELD, FILTERED_TABLE, GROUP_DATA, SERIES_ID } from '@spectrum-charts/core-s2/constants';
-import { Datum, MarkBounds } from '@spectrum-charts/vega-spec-builder-s2';
+import {
+  COMPONENT_NAME,
+  DIMENSION_FIELD,
+  FILTERED_TABLE,
+  GROUP_DATA,
+  MARK_ID,
+  SERIES_ID,
+} from '@spectrum-charts/core-s2/constants';
+import { Datum, MarkBounds, getLineHoverPoint } from '@spectrum-charts/vega-spec-builder-s2';
 
 import type { AxisLabelOnClickDetail } from '../hooks/useAxisLabelOnClickDetails.js';
 import type { MarkMouseInputDetail } from '../hooks/useMarkMouseInputDetails.js';
@@ -88,7 +96,11 @@ const handleMarkClick = (
 };
 
 /** @returns whether a matching popover button was actually found and clicked. */
-export const triggerPopover = (chartId: string, itemName: string | undefined, trigger: 'click' | 'contextmenu'): boolean => {
+export const triggerPopover = (
+  chartId: string,
+  itemName: string | undefined,
+  trigger: 'click' | 'contextmenu'
+): boolean => {
   if (!itemName) return false;
   const button = document.querySelector(
     `#${chartId} > div > #${itemName}-${trigger === 'contextmenu' ? 'contextmenu' : 'popover'}-button`
@@ -147,15 +159,22 @@ export const getOnChartMarkContextMenuCallback = (
 
     const itemName = getItemName(item);
     const detail = markClickDetails.find((d) => d.markName === itemName);
-    if (detail?.onContextMenu && contextMenuModeAllowsMark(detail.contextMenuMode, fullMarkName)) {
-      const nativeEvent = (event as unknown as { sourceEvent?: MouseEvent }).sourceEvent ?? (event as unknown as MouseEvent);
+    if (
+      detail?.onContextMenu &&
+      contextMenuModeAllowsMark(detail.contextMenuMode, fullMarkName, item.datum.rscHoverTarget)
+    ) {
+      const nativeEvent =
+        (event as unknown as { sourceEvent?: MouseEvent }).sourceEvent ?? (event as unknown as MouseEvent);
       let datum = item.datum;
       if (fullMarkName.endsWith('_xAxisVoronoi')) {
         const dimensionField = datum[DIMENSION_FIELD] as string;
         if (dimensionField) {
           const dimensionValue = toComparableValue(datum[dimensionField]);
           const tableData = chartView.current.data(FILTERED_TABLE);
-          datum = { ...datum, [GROUP_DATA]: tableData.filter((d) => toComparableValue(d[dimensionField]) === dimensionValue) };
+          datum = {
+            ...datum,
+            [GROUP_DATA]: tableData.filter((d) => toComparableValue(d[dimensionField]) === dimensionValue),
+          };
         }
       }
       detail.onContextMenu(nativeEvent, datum);
@@ -169,9 +188,7 @@ export const getOnChartMarkContextMenuCallback = (
  * @param axisLabelOnClickDetails - The details for all axes with the onClick prop.
  * @returns The callback for axis label click events.
  */
-export const getOnAxisLabelClickCallback = (
-  axisLabelOnClickDetails?: AxisLabelOnClickDetail[]
-): ViewEventCallback => {
+export const getOnAxisLabelClickCallback = (axisLabelOnClickDetails?: AxisLabelOnClickDetail[]): ViewEventCallback => {
   return (event, item) => {
     if (!item || !axisLabelOnClickDetails?.length || !isAxisLabelItem(item)) return;
 
@@ -182,7 +199,8 @@ export const getOnAxisLabelClickCallback = (
     if (datum.index < 0 || datum.value === undefined) return;
 
     const index = getAxisLabelIndex(item, datum.index);
-    const nativeEvent = (event as unknown as { sourceEvent?: MouseEvent }).sourceEvent ?? (event as unknown as MouseEvent);
+    const nativeEvent =
+      (event as unknown as { sourceEvent?: MouseEvent }).sourceEvent ?? (event as unknown as MouseEvent);
     axisLabelOnClickDetails.find((detail) => detail.markName === itemName)?.onClick?.(nativeEvent, datum.value, index);
   };
 };
@@ -205,14 +223,19 @@ const toComparableValue = (val: unknown): string | number => {
   return val as string;
 };
 
-const contextMenuModeAllowsMark = (contextMenuMode: ContextMenuMode | undefined, fullMarkName: string): boolean => {
+const contextMenuModeAllowsMark = (
+  contextMenuMode: ContextMenuMode | undefined,
+  fullMarkName: string,
+  hoverTarget?: unknown
+): boolean => {
   if (!contextMenuMode || contextMenuMode === 'interaction') return true;
+  if (hoverTarget === 'item' || hoverTarget === 'dimension') return contextMenuMode === hoverTarget;
   if (contextMenuMode === 'dimension') return fullMarkName.endsWith('_xAxisVoronoi');
   if (contextMenuMode === 'item') return /_hover\d/.test(fullMarkName);
   return true;
 };
 
-const getGroupOrAreaMarkItemFromItem = (item: NonNullable<ActionItem>) => {
+const getGroupOrAreaMarkItemFromItem = (item: NonNullable<ActionItem>): NonNullable<ActionItem> => {
   // if they clicked on a mark group then we want to go down an additional level
   if (isGroupMarkItem(item)) {
     item = item.datum;
@@ -233,7 +256,7 @@ const userDidNotClickOnLegend = (item: unknown): item is Item & SceneItem => {
 
 /**
  * Handles mark mouse input events (mouseover/mouseout)
- * Only supports bar marks.
+ * Supports bar, line, and scatter interaction marks.
  * @param event
  * @param item
  * @param markMouseInputDetails
@@ -271,22 +294,53 @@ export const handleLegendItemMouseInput = (
   }
 };
 
-/**
- * Generates the callback for mouse events (both legend and mark hover)
- * @param onLegendMouseInput
- * @param markHoverDetails
- * @returns
- */
+/** Uses the native curve's eligible point for tooltips and actions. */
+export const resolveLineHoverItem = (view: View, event: ScenegraphEvent | MouseEvent, item: ActionItem): ActionItem => {
+  if (!isItemSceneItem(item)) return item;
+  const role: unknown = item.mark.role;
+  if (role !== 'rsc-line-hover-curve') return item;
+  const element = view.container()?.querySelector('canvas, svg');
+  if (!element) throw new Error('Line hover requires an initialized Vega renderer.');
+  // Vega's public pointer-coordinate helper is omitted from vega-typings.
+  const point: unknown = Reflect.get(vega, 'point');
+  if (typeof point !== 'function') throw new Error('Line hover requires the Vega pointer-coordinate helper.');
+  const position: unknown = point(event, element);
+  if (!Array.isArray(position) || typeof position[0] !== 'number' || !Number.isFinite(position[0])) {
+    throw new TypeError('Vega returned invalid pointer coordinates.');
+  }
+  const x = position[0] - view.origin()[0] - getGroupOffset(item).x;
+  const selected = getLineHoverPoint(item.mark.group, x);
+  return isItemSceneItem(selected) ? selected : null;
+};
+
+/** Bridges Vega's selected-point signal to the mark's public callbacks. */
+export const getOnMarkHoverSignalCallback = (getDetail: () => MarkMouseInputDetail | undefined) => {
+  let previous: Datum | null = null;
+  return (_name: string, next: Datum | null) => {
+    if (previous?.[MARK_ID] === next?.[MARK_ID]) return;
+    const detail = getDetail();
+    if (previous) detail?.onMouseOut?.(previous);
+    previous = next;
+    if (next) detail?.onMouseOver?.(next);
+  };
+};
+
+/** Generates the callback for mouse events (both legend and mark hover). */
 export const getOnMouseInputCallback = (
   onLegendMouseInput?: (seriesName: string) => void,
-  markMouseInputDetails?: MarkMouseInputDetail[]
+  markMouseInputDetails?: MarkMouseInputDetail[],
+  onLegendMouseOut = onLegendMouseInput
 ): ViewEventCallback => {
   return (event, item) => {
     if (!item) return;
     if (isLegendItem(item)) {
-      handleLegendItemMouseInput(item, onLegendMouseInput);
+      handleLegendItemMouseInput(item, event.type === 'mouseout' ? onLegendMouseOut : onLegendMouseInput);
     } else if (markMouseInputDetails?.length) {
-      handleMarkMouseInput(event, item, markMouseInputDetails);
+      handleMarkMouseInput(
+        event,
+        item,
+        markMouseInputDetails.filter((detail) => !detail.hoverSignal)
+      );
     }
   };
 };

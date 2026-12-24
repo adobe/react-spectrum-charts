@@ -14,9 +14,10 @@ import { JSXElementConstructor, ReactElement } from 'react';
 import { ScatterOptions } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { ChartPopoverElement, ChartInspectElement } from '../dialogs/index.js';
-import { Children } from '../util.types.js';
+import { Children, ContextMenuCallback, MarkCallback } from '../util.types.js';
 import { ScatterAnnotationElement } from './supplemental/scatterAnnotation.types.js';
 import { ScatterPathElement } from './supplemental/scatterPath.types.js';
+import { ScatterSizeLegendElement } from './supplemental/scatterSizeLegend.types.js';
 import { TrendlineElement } from './supplemental/trendline.types.js';
 
 type ScatterChildElement =
@@ -24,14 +25,32 @@ type ScatterChildElement =
   | ChartInspectElement
   | ScatterAnnotationElement
   | ScatterPathElement
+  | ScatterSizeLegendElement
   | TrendlineElement;
 
 export interface ScatterProps
   extends Omit<
     ScatterOptions,
-    'chartPopovers' | 'chartInspects' | 'markType' | 'scatterAnnotations' | 'scatterPaths' | 'trendlines'
+    | 'chartPopovers'
+    | 'chartInspects'
+    | 'hasOnClick'
+    | 'hasOnContextMenu'
+    | 'hasMouseInteraction'
+    | 'markType'
+    | 'scatterAnnotations'
+    | 'scatterPaths'
+    | 'scatterSizeLegends'
+    | 'trendlines'
   > {
   children?: Children<ScatterChildElement>;
+  /** Called with the row's data when a point is clicked. */
+  onClick?: MarkCallback;
+  /** Called with the event and the row's data when a point is right-clicked. Use it to show a custom context menu. */
+  onContextMenu?: ContextMenuCallback;
+  /** Called with the row's data when the pointer moves onto a point. */
+  onMouseOver?: MarkCallback;
+  /** Called with the row's data when the pointer leaves a point. */
+  onMouseOut?: MarkCallback;
 }
 
 export type ScatterElement = ReactElement<ScatterProps, JSXElementConstructor<ScatterProps>>;

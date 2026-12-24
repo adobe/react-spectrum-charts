@@ -14,10 +14,10 @@ import { JSXElementConstructor, ReactElement } from 'react';
 import { LineOptions } from '@spectrum-charts/vega-spec-builder-s2';
 
 import { ChartActionBarElement, ChartInspectElement, ChartPopoverElement } from '../dialogs/index.js';
-import { LineForecastElement } from './supplemental/lineForecast.types.js';
-import { LineDirectLabelElement } from './supplemental/lineDirectLabel.types.js';
-import { LinePointAnnotationElement } from './supplemental/linePointAnnotation.types.js';
 import { Children, ContextMenuCallback, MarkCallback } from '../util.types.js';
+import { LineDirectLabelElement } from './supplemental/lineDirectLabel.types.js';
+import { LineForecastElement } from './supplemental/lineForecast.types.js';
+import { LinePointAnnotationElement } from './supplemental/linePointAnnotation.types.js';
 
 /**
  * Controls which interaction marks can trigger `onContextMenu`.
@@ -44,15 +44,20 @@ export interface LineProps
     | 'forecasts'
     | 'hasOnClick'
     | 'hasOnContextMenu'
+    | 'hasOnMouseInput'
     | 'lineDirectLabels'
     | 'linePointAnnotations'
     | 'markType'
   > {
   children?: Children<LineChildElement>;
-  /** Callback that will be run when a point/section is clicked */
+  /** Called with the row's data when a point is clicked. */
   onClick?: MarkCallback;
+  /** Called with the hovered point's data when entering its interaction region. */
+  onMouseOver?: MarkCallback;
+  /** Called with the point's data when leaving its interaction region. */
+  onMouseOut?: MarkCallback;
   /**
-   * Callback that will be run when a point/section is right-clicked. Use to show a custom context menu.
+   * Called with the event and the row's data when a point is right-clicked. Use it to show a custom context menu.
    * Use `contextMenuMode` to control which marks can trigger it.
    */
   onContextMenu?: ContextMenuCallback;

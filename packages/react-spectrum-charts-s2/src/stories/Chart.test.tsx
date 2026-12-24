@@ -84,6 +84,16 @@ describe('Chart', () => {
       expect(screen.getByText('Nov')).toBeInTheDocument();
       expect(screen.getByText('5,000.00')).toBeInTheDocument();
     });
+    test('Locale sets the language of the whole chart', async () => {
+      render(<Locale {...Locale.args} locale="fr-FR" />);
+      const chart = await findChart();
+      expect(chart.closest('[lang]')).toHaveAttribute('lang', 'fr-FR');
+    });
+    test('Locale object sets the language from its number locale', async () => {
+      render(<Locale {...Locale.args} locale={{ number: 'de-DE', time: 'fr-FR' }} />);
+      const chart = await findChart();
+      expect(chart.closest('[lang]')).toHaveAttribute('lang', 'de-DE');
+    });
   });
 
   test('Width renders properly', async () => {
@@ -517,5 +527,13 @@ describe('Chart', () => {
       const chart = await findChart();
       expect(chart).toBeInTheDocument();
     });
+  });
+
+  test('should log an error and render nothing when there are no children', () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = render(<Chart data={data}>{false}</Chart>);
+    expect(container.querySelector('.rsc-container')).toBeNull();
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('No children in the <Chart/> component'));
+    consoleSpy.mockRestore();
   });
 });

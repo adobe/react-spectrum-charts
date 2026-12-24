@@ -9,24 +9,29 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Data } from 'vega';
+import { Data, GroupMark, View, expressionFunction, parse } from 'vega';
 
 import {
+  ANIMATION_TIMER,
   BACKGROUND_COLOR,
+  CHART_SIZE_HOVER_STROKE_WIDTH,
   CHART_SIZE_POINT_SIZE,
+  CHART_SIZE_STROKE_WIDTH,
   COLOR_SCALE,
+  CONTROLLED_HIGHLIGHTED_SERIES,
+  CONTROLLED_HIGHLIGHTED_TABLE,
   DEFAULT_COLOR,
   DEFAULT_METRIC,
   DEFAULT_OPACITY_RULE,
   DEFAULT_STROKE_WIDTH_RULE,
   DEFAULT_TIME_DIMENSION,
   DEFAULT_TRANSFORMED_TIME_DIMENSION,
+  FADE_FACTOR,
   FILTERED_TABLE,
   GROUP_ID,
   HOVERED_ITEM,
   HOVER_ANIM_LAST_CHANGE_DATA,
   HOVER_TARGETS,
-  ANIMATION_TIMER,
   LINEAR_PADDING,
   MARK_ID,
   SERIES_ID,
@@ -34,16 +39,348 @@ import {
   TRENDLINE_VALUE,
 } from '@spectrum-charts/core-s2/constants';
 
+import { buildSpec } from '../chartSpecBuilder.js';
+import { getExpressionFunctions } from '../expressionFunctions/index.js';
+import { getLineDrawInClip, getLineGeometryClip } from '../marks/drawInAnimationUtils.js';
+import { getSeriesFacet } from '../marks/markUtils.js';
 import * as signalSpecBuilder from '../signal/signalSpecBuilder.js';
 import { defaultSignals } from '../specTestUtils.js';
 import { initializeSpec } from '../specUtils.js';
-import { ScSpec } from '../types/index.js';
-import { addData, addLine, addLineMarks, addSignals, getAlternateSegmentData, setScales } from './lineSpecBuilder.js';
+import { LineOptions, ScSpec } from '../types/index.js';
+import { getHoverLabelData, getLineHighlightedData } from './lineDataUtils.js';
+import { getLineHoverMarks } from './lineMarkUtils.js';
+import {
+  addData,
+  addLine,
+  addLineMarks,
+  addSignals,
+  getAlternateSegmentData,
+  getLineDomainData,
+  setScales,
+} from './lineSpecBuilder.js';
 import { defaultLineOptions } from './lineTestUtils.js';
+
+describe('null metric gaps', () => {
+  test.each(['linear', 'monotone'] as const)(
+    'preserves gaps with %s interpolation and valid hover geometry',
+    async (interpolate) => {
+      Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', () => 360);
+      const data = [1, 2, null, 4, 5].map((value, index) => ({
+        datetime: Date.UTC(2026, 0, index + 1),
+        value,
+        series: 'Example',
+      }));
+      const spec = buildSpec({
+        animations: false,
+        data,
+        axes: [{ position: 'left' }, { position: 'bottom', labelFormat: 'time' }],
+        marks: [{ markType: 'line', name: 'line0', interpolate, gradient: true, chartInspects: [{}] }],
+      });
+      const table = spec.data?.find(({ name }) => name === TABLE);
+      if (!table || !('values' in table)) throw new Error('Expected inline table data');
+      table.values = data;
+      const view = new View(parse(spec), { renderer: 'none' }).width(360).height(216);
+      try {
+        await view.runAsync();
+        expect(view.data(FILTERED_TABLE)).toHaveLength(5);
+        expect(view.data(`${FILTERED_TABLE}ForInspect`).map((datum) => datum.value)).toEqual([1, 2, 4, 5]);
+        const svg = await view.toSVG();
+        expect(svg).not.toMatch(/NaN|undefined/);
+        const svgDocument = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        const paths = Array.from(svgDocument.querySelectorAll('.mark-line path'));
+        expect(paths.some((path) => (path.getAttribute('d')?.match(/M/g) ?? []).length === 2)).toBe(true);
+      } finally {
+        view.finalize();
+      }
+    }
+  );
+});
+
+describe('fixed metric axis hover', () => {
+  test.each(['linear', 'monotone'] as const)(
+    'switches adaptive highlights between date and item with %s curves',
+    async (interpolate) => {
+      Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', () => 360);
+      const data = [
+        { id: 'a', datetime: Date.UTC(2026, 0, 1), value: 20, series: 'a' },
+        { id: 'b', datetime: Date.UTC(2026, 0, 1), value: 70, series: 'b' },
+        { id: 'a-next', datetime: Date.UTC(2026, 0, 2), value: 30, series: 'a' },
+        { id: 'b-next', datetime: Date.UTC(2026, 0, 2), value: 200, series: 'b' },
+      ];
+      const spec = buildSpec({
+        animations: false,
+        idKey: 'id',
+        data,
+        axes: [{ position: 'left', range: [0, 100] }],
+        marks: [{ markType: 'line', color: 'series', interactionMode: 'adaptive', interpolate, chartInspects: [{}] }],
+        legends: [{ position: 'bottom', highlight: true }],
+      });
+      const table = spec.data?.find(({ name }) => name === TABLE);
+      if (!table || !('values' in table)) throw new Error('Expected inline table data.');
+      table.values = data;
+      const view = new View(parse(spec), { renderer: 'none' }).width(360).height(216);
+      try {
+        await view.runAsync();
+        const point = view.data(TABLE).find((datum) => datum.id === 'a');
+        await view.signal('line0_hoveredItem', { ...point, rscHoverTarget: 'dimension' }).runAsync();
+        expect(view.data('line0_highlightedData').map((datum) => datum.id)).toEqual(['a', 'b']);
+        const grouped = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        expect(
+          Array.from(grouped.querySelectorAll('.role-legend-label text'), (label) =>
+            Number(label.getAttribute('opacity'))
+          )
+        ).toEqual([1, 1]);
+        await view.signal('line0_hoveredItem', { ...point, rscHoverTarget: 'item' }).runAsync();
+        expect(view.data('line0_highlightedData').map((datum) => datum.id)).toEqual(['a']);
+        const single = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        expect(
+          Array.from(single.querySelectorAll('.role-legend-label text'), (label) =>
+            Number(label.getAttribute('opacity'))
+          )
+        ).toEqual([1, 0.2]);
+        await view.signal('line0_hoveredItem', null).runAsync();
+        expect(view.data('line0_highlightedData')).toHaveLength(0);
+        expect(view.data('line0_visibleHoverData').some((datum) => datum.id === 'b-next')).toBe(false);
+        expect(view.scale('yLinear').domain()).toEqual([0, 100]);
+      } finally {
+        view.finalize();
+      }
+    }
+  );
+
+  test.each(['linear', 'monotone'] as const)(
+    'preserves the full boundary stroke with %s interpolation',
+    async (interpolate) => {
+      Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+      expressionFunction('rscContainerWidth', () => 360);
+      const data = [0, 80, 100, 99, 0, 150].map((value, index) => ({
+        datetime: Date.UTC(2026, 0, index + 1),
+        value,
+      }));
+      const spec = buildSpec({
+        animations: false,
+        data,
+        axes: [
+          { position: 'left', range: [0, 100] },
+          { position: 'bottom', labelFormat: 'time' },
+        ],
+        marks: [{ markType: 'line', name: 'line0', interpolate, chartInspects: [{}] }],
+      });
+      const table = spec.data?.find(({ name }) => name === TABLE);
+      if (!table || !('values' in table)) throw new Error('Expected inline table data');
+      table.values = data;
+      const view = new View(parse(spec), { renderer: 'none' }).width(360).height(216);
+      try {
+        await view.runAsync();
+        expect(view.scale('yLinear').domain()).toEqual([0, 100]);
+        expect(view.scale('yLinear')(100)).toBeCloseTo(0);
+        expect(view.data('line0_visibleHoverData').some((datum) => datum.value === 150)).toBe(false);
+        const svg = new DOMParser().parseFromString(await view.toSVG(), 'image/svg+xml');
+        const clipUrl = svg
+          .querySelector('.line0_group[clip-path], .line0_group [clip-path]')
+          ?.getAttribute('clip-path');
+        const clipId = clipUrl?.match(/#([^)]*)/)?.[1];
+        const shape = svg.querySelector(`#${clipId} path, #${clipId} rect`);
+        if (!shape) throw new Error('Expected the line geometry clip.');
+        const bounds =
+          shape.tagName === 'rect'
+            ? [
+                Number(shape.getAttribute('x') || 0),
+                Number(shape.getAttribute('y') || 0),
+                Number(shape.getAttribute('x') || 0) + Number(shape.getAttribute('width')),
+                Number(shape.getAttribute('y') || 0) + Number(shape.getAttribute('height')),
+              ]
+            : (shape.getAttribute('d')?.match(/-?\d+(?:\.\d+)?/g) ?? []).slice(0, 4).map(Number);
+        const halfStroke = view.signal(CHART_SIZE_HOVER_STROKE_WIDTH) / 2;
+        expect(bounds[0]).toBeLessThanOrEqual(-halfStroke);
+        expect(bounds[1]).toBeLessThanOrEqual(-halfStroke);
+        expect(bounds[2]).toBeGreaterThanOrEqual(view.width() + halfStroke);
+        expect(bounds[3]).toBeGreaterThanOrEqual(view.height() + halfStroke);
+      } finally {
+        view.finalize();
+      }
+    }
+  );
+
+  test.each<[string, number[], Partial<LineOptions>, boolean, [number, number]?]>([
+    [
+      'sparse data above the range',
+      [512000, 534000, 575000, 604000, 421000, 428000, 402000, 391000],
+      { chartInspects: [{}] },
+      false,
+    ],
+    ['data below the range', [-12000, -15000, -20000, -30000], { chartInspects: [{}], interactionMode: 'item' }, false],
+    ['crossing lines with hover labels', [-20000, 5000, 20000, 1000], { chartPopovers: [{}] }, false],
+    ['points on the range boundaries', [-100, 0, 10000, 10100], { chartInspects: [{}] }, false],
+    ['range crossing zero', [-1000, -500, -250, 0, 5000, 10000, 11000], { chartInspects: [{}] }, false, [-500, 10000]],
+    [
+      'static points and labels',
+      [-20000, 5000, 20000, 1000],
+      { chartInspects: [{}], staticPoint: 'showPoint', lineDirectLabels: [{}] },
+      false,
+    ],
+    ['Combo line', [512000, 534000, 575000, 604000], { chartInspects: [{}] }, true],
+    [
+      'positive range excluding zero',
+      [512000, 534000, 575000, 604000, 421000, 428000, 402000, 391000],
+      { chartInspects: [{}] },
+      false,
+      [400000, 550000],
+    ],
+    [
+      'negative range excluding zero',
+      [-512000, -534000, -575000, -604000, -421000, -428000, -402000, -391000],
+      { chartInspects: [{}] },
+      false,
+      [-550000, -400000],
+    ],
+  ])('preserves plot dimensions through hovering %s', async (_name, values, lineOptions, combo, range = [0, 10000]) => {
+    Object.entries(getExpressionFunctions('en-US')).forEach(([name, fn]) => expressionFunction(name, fn));
+    expressionFunction('rscContainerWidth', () => 360);
+    const data = values.map((value, index) => ({
+      datetime: Date.UTC(2026, index % 4, 1),
+      value,
+      series: index < 4 ? 'Mobile' : 'Desktop',
+      showPoint: true,
+    }));
+    const line: LineOptions = { markType: 'line', name: 'line0', color: 'series', ...lineOptions };
+    const spec = buildSpec({
+      animations: false,
+      data,
+      axes: [
+        { position: 'left', name: lineOptions.metricAxis, range, grid: true },
+        { position: 'bottom', labelFormat: 'time', baseline: true, ticks: true },
+      ],
+      marks: combo ? [{ markType: 'combo', marks: [line] }] : [line],
+    });
+    spec.autosize = { type: 'fit', contains: 'padding', resize: true };
+    const table = spec.data?.find(({ name }) => name === TABLE);
+    if (!table || !('values' in table)) throw new Error('Expected inline table data');
+    table.values = data;
+    if (lineOptions.interactionMode === 'item') {
+      const hoverGroup = spec.marks?.find(
+        (mark): mark is GroupMark => mark.type === 'group' && mark.name === 'line0_hoverGroup'
+      );
+      expect(hoverGroup?.marks).not.toHaveLength(0);
+      hoverGroup?.marks?.forEach((mark) => expect(mark.from).toHaveProperty('data', 'line0_visibleHoverData'));
+    } else {
+      const hoverPoints = spec.marks?.find((mark) => mark.name === 'line0_pointsForVoronoi');
+      expect(hoverPoints?.from).toHaveProperty('data', 'line0_visibleHoverData');
+    }
+    const clippedGroups = new Set(['line0_group', 'line0_highlightOverlay_group', 'line0_hoverGroup']);
+    spec.marks
+      ?.filter((mark) => mark.name?.startsWith('line0'))
+      .forEach((mark) => {
+        const clip =
+          mark.name === 'line0_hoverGroup'
+            ? true
+            : getLineGeometryClip({ name: 'line0', hasFixedMetricAxis: true }).clip;
+        expect(mark.clip).toEqual(clippedGroups.has(mark.name ?? '') ? clip : undefined);
+      });
+    const view = new View(parse(spec), { renderer: 'none' }).width(360).height(216);
+    try {
+      await view.runAsync();
+      expect(view.width()).toBeGreaterThan(0);
+      expect(view.height()).toBeGreaterThan(0);
+      await view.resize().runAsync();
+      const initialSize = [view.width(), view.height()];
+      expect(view.scale(lineOptions.metricAxis || 'yLinear').domain()).toEqual(range);
+      expect(view.scale(lineOptions.metricAxis || 'yLinear')(range[0])).toBeCloseTo(view.height());
+      const hoverData = view.data('line0_visibleHoverData');
+      expect(hoverData.map((datum) => datum.value)).toEqual(
+        values.filter((value) => value >= range[0] && value <= range[1])
+      );
+      for (const datum of hoverData) {
+        await view.signal(`line0_${HOVERED_ITEM}`, datum).runAsync();
+        expect([view.width(), view.height()]).toEqual(initialSize);
+        await view.signal(`line0_${HOVERED_ITEM}`, null).runAsync();
+        expect([view.width(), view.height()]).toEqual(initialSize);
+      }
+    } finally {
+      view.finalize();
+    }
+  });
+});
+
+describe('without a fixed metric axis', () => {
+  test('does not clip or filter line marks', () => {
+    const spec = buildSpec({
+      animations: false,
+      data: [{ datetime: 0, value: 1, showPoint: true }],
+      axes: [{ position: 'left' }],
+      marks: [
+        { markType: 'line', name: 'line0', staticPoint: 'showPoint', lineDirectLabels: [{}], chartInspects: [{}] },
+      ],
+    });
+    spec.marks?.forEach((mark) => expect(mark).not.toHaveProperty('clip'));
+    expect(spec.data?.find(({ name }) => name === 'line0_visibleHoverData')).toBeUndefined();
+    expect(spec.data?.find(({ name }) => name === 'line0_staticPointData')?.transform).toHaveLength(1);
+    const labelData = spec.data?.find(({ name }) => name === 'line0DirectLabel0_data');
+    labelData?.transform?.forEach((transform) =>
+      expect(transform).not.toHaveProperty('expr', expect.stringContaining('inrange'))
+    );
+  });
+});
 
 const startingSpec: ScSpec = initializeSpec({
   scales: [{ name: COLOR_SCALE, type: 'ordinal' }],
 });
+
+describe('getLineDomainData()', () => {
+  test('filters by visibility only when eligible rows remain visible', () => {
+    expect(getLineDomainData('lineDomainTable')).toEqual({
+      name: 'lineDomainTable',
+      source: TABLE,
+      transform: [
+        {
+          type: 'formula',
+          expr: `indexof(hiddenSeries, datum.${SERIES_ID}) === -1 ? 1 : 0`,
+          as: 'lineDomainTable_visible',
+        },
+        {
+          type: 'joinaggregate',
+          fields: ['lineDomainTable_visible'],
+          ops: ['sum'],
+          as: ['lineDomainTable_visibleCount'],
+        },
+        {
+          type: 'filter',
+          expr: 'datum["lineDomainTable_visible"] || datum["lineDomainTable_visibleCount"] === 0',
+        },
+      ],
+    });
+  });
+});
+
+const controlledOpacityRules = [
+  {
+    test: `length(data('${CONTROLLED_HIGHLIGHTED_TABLE}'))`,
+    signal: `indexof(pluck(data('${CONTROLLED_HIGHLIGHTED_TABLE}'), '${SERIES_ID}'), datum.${SERIES_ID}) > -1 ? 1 : ${FADE_FACTOR}`,
+  },
+  {
+    test: `isValid(${CONTROLLED_HIGHLIGHTED_SERIES})`,
+    signal: `${CONTROLLED_HIGHLIGHTED_SERIES} === datum.${SERIES_ID} ? 1 : ${FADE_FACTOR}`,
+  },
+];
+const controlledStrokeWidthRules = [
+  {
+    test: `length(data('${CONTROLLED_HIGHLIGHTED_TABLE}'))`,
+    signal: `indexof(pluck(data('${CONTROLLED_HIGHLIGHTED_TABLE}'), '${SERIES_ID}'), datum.${SERIES_ID}) > -1 ? ${CHART_SIZE_HOVER_STROKE_WIDTH} : ${CHART_SIZE_STROKE_WIDTH}`,
+  },
+  {
+    test: `isValid(${CONTROLLED_HIGHLIGHTED_SERIES})`,
+    signal: `${CONTROLLED_HIGHLIGHTED_SERIES} === datum.${SERIES_ID} ? ${CHART_SIZE_HOVER_STROKE_WIDTH} : ${CHART_SIZE_STROKE_WIDTH}`,
+  },
+];
+const controlledLineUpdate = {
+  opacity: [...controlledOpacityRules, DEFAULT_OPACITY_RULE],
+  strokeWidth: [...controlledStrokeWidthRules, DEFAULT_STROKE_WIDTH_RULE],
+};
+// always-present (non-interactive) controlled highlight data and marks
+const highlightData = [getLineHighlightedData(defaultLineOptions), getHoverLabelData(defaultLineOptions)];
+const hoverMarks = getLineHoverMarks(defaultLineOptions, `${FILTERED_TABLE}ForInspect`, undefined, false);
 
 const defaultSpec = initializeSpec({
   data: [
@@ -69,23 +406,25 @@ const defaultSpec = initializeSpec({
       name: FILTERED_TABLE,
       source: TABLE,
     },
+    ...highlightData,
   ],
   marks: [
     {
-      from: { facet: { data: FILTERED_TABLE, groupby: [DEFAULT_COLOR], name: 'line0_facet' } },
+      ...getSeriesFacet('line0_facet', FILTERED_TABLE, [DEFAULT_COLOR]),
       marks: [
         {
           encode: {
             enter: {
-              stroke: { field: DEFAULT_COLOR, scale: COLOR_SCALE },
               strokeCap: { value: 'round' },
+            },
+            update: {
+              stroke: { field: DEFAULT_COLOR, scale: COLOR_SCALE },
               strokeDash: { value: [] },
               strokeOpacity: DEFAULT_OPACITY_RULE,
               y: [{ field: 'value', scale: 'yLinear' }],
-            },
-            update: {
               x: { field: DEFAULT_TRANSFORMED_TIME_DIMENSION, scale: 'xTime' },
-              opacity: [DEFAULT_OPACITY_RULE],
+              defined: { signal: 'isValid(datum["value"]) && isFinite(datum["value"])' },
+              ...controlledLineUpdate,
               strokeWidth: [DEFAULT_STROKE_WIDTH_RULE],
             },
           },
@@ -99,6 +438,7 @@ const defaultSpec = initializeSpec({
       name: 'line0_group',
       type: 'group',
     },
+    ...hoverMarks,
   ],
   scales: [
     { domain: { data: TABLE, fields: [DEFAULT_COLOR] }, name: COLOR_SCALE, type: 'ordinal' },
@@ -141,13 +481,7 @@ const defaultPointScale = {
 const line0_groupMark = {
   name: 'line0_group',
   type: 'group',
-  from: {
-    facet: {
-      name: 'line0_facet',
-      data: FILTERED_TABLE,
-      groupby: ['series'],
-    },
-  },
+  ...getSeriesFacet('line0_facet', FILTERED_TABLE, ['series']),
   marks: [
     {
       name: 'line0',
@@ -159,16 +493,16 @@ const line0_groupMark = {
       interactive: false,
       encode: {
         enter: {
-          y: [{ scale: 'yLinear', field: 'value' }],
-          stroke: { scale: COLOR_SCALE, field: 'series' },
           strokeCap: { value: 'round' },
-          strokeDash: { value: [] },
-          strokeOpacity: DEFAULT_OPACITY_RULE,
         },
         update: {
+          y: [{ scale: 'yLinear', field: 'value' }],
+          stroke: { scale: COLOR_SCALE, field: 'series' },
+          strokeDash: { value: [] },
+          strokeOpacity: DEFAULT_OPACITY_RULE,
           x: { scale: 'xTime', field: DEFAULT_TRANSFORMED_TIME_DIMENSION },
-          opacity: [DEFAULT_OPACITY_RULE],
-          strokeWidth: [DEFAULT_STROKE_WIDTH_RULE],
+          defined: { signal: 'isValid(datum["value"]) && isFinite(datum["value"])' },
+          ...controlledLineUpdate,
         },
       },
     },
@@ -179,13 +513,7 @@ const metricRangeGroupMark = {
   name: 'line0MetricRange0_group',
   type: 'group',
   clip: true,
-  from: {
-    facet: {
-      name: 'line0MetricRange0_facet',
-      data: FILTERED_TABLE,
-      groupby: ['series'],
-    },
-  },
+  ...getSeriesFacet('line0MetricRange0_facet', FILTERED_TABLE, ['series']),
   marks: [
     {
       name: 'line0MetricRange0_line',
@@ -197,6 +525,9 @@ const metricRangeGroupMark = {
       interactive: false,
       encode: {
         enter: {
+          strokeCap: { value: 'round' },
+        },
+        update: {
           y: [
             {
               scale: 'yLinear',
@@ -207,19 +538,16 @@ const metricRangeGroupMark = {
             scale: COLOR_SCALE,
             field: 'series',
           },
-          strokeCap: { value: 'round' },
           strokeDash: {
             value: [7, 4],
           },
           strokeOpacity: DEFAULT_OPACITY_RULE,
-        },
-        update: {
           x: {
             scale: 'xTime',
             field: DEFAULT_TRANSFORMED_TIME_DIMENSION,
           },
-          opacity: [DEFAULT_OPACITY_RULE],
-          strokeWidth: [DEFAULT_STROKE_WIDTH_RULE],
+          defined: { signal: 'isValid(datum["value"]) && isFinite(datum["value"])' },
+          ...controlledLineUpdate,
         },
       },
     },
@@ -232,7 +560,7 @@ const metricRangeGroupMark = {
       },
       interactive: false,
       encode: {
-        enter: {
+        update: {
           y: {
             field: 'start',
             scale: 'yLinear',
@@ -247,8 +575,6 @@ const metricRangeGroupMark = {
           },
           tooltip: undefined,
           defined: { signal: 'isValid(datum["start"]) || isValid(datum["end"])' },
-        },
-        update: {
           cursor: undefined,
           x: {
             scale: 'xTime',
@@ -262,7 +588,7 @@ const metricRangeGroupMark = {
   ],
 };
 
-const metricRangeMarks = [line0_groupMark, metricRangeGroupMark];
+const metricRangeMarks = [line0_groupMark, metricRangeGroupMark, ...hoverMarks];
 
 const staticPointMark = {
   name: 'line0_staticPoints',
@@ -273,7 +599,7 @@ const staticPointMark = {
   },
   interactive: false,
   encode: {
-    enter: {
+    update: {
       y: [
         {
           scale: 'yLinear',
@@ -287,8 +613,6 @@ const staticPointMark = {
         scale: COLOR_SCALE,
         field: 'series',
       },
-    },
-    update: {
       x: {
         scale: 'xTime',
         field: DEFAULT_TRANSFORMED_TIME_DIMENSION,
@@ -305,13 +629,11 @@ const staticPointBackgroundMark = {
   from: { data: 'line0_staticPointData' },
   interactive: false,
   encode: {
-    enter: {
+    update: {
       y: [{ scale: 'yLinear', field: 'value' }],
       size: { signal: CHART_SIZE_POINT_SIZE },
       fill: { signal: BACKGROUND_COLOR },
       stroke: { signal: BACKGROUND_COLOR },
-    },
-    update: {
       x: { scale: 'xTime', field: DEFAULT_TRANSFORMED_TIME_DIMENSION },
     },
   },
@@ -322,16 +644,17 @@ const metricRangeWithDisplayPointMarks = [
   staticPointBackgroundMark,
   staticPointMark,
   metricRangeGroupMark,
+  ...hoverMarks,
 ];
 
-const displayPointMarks = [line0_groupMark, staticPointBackgroundMark, staticPointMark];
+const displayPointMarks = [line0_groupMark, staticPointBackgroundMark, staticPointMark, ...hoverMarks];
 
 describe('lineSpecBuilder', () => {
   describe('addLine()', () => {
     test('should add line', () => {
-      expect(addLine(startingSpec, { idKey: MARK_ID, color: DEFAULT_COLOR, markType: 'line' })).toStrictEqual(
-        defaultSpec
-      );
+      expect(
+        addLine(startingSpec, { idKey: MARK_ID, color: DEFAULT_COLOR, markType: 'line', animationTypes: ['hover'] })
+      ).toStrictEqual(defaultSpec);
     });
 
     describe('isHoverAnimate gate', () => {
@@ -414,12 +737,12 @@ describe('lineSpecBuilder', () => {
         expect(hoveredMatchRule?.expr).toContain(`line0_${HOVERED_ITEM}`);
       });
 
-      test('a chart-level highlightedItem alone (no other line interactivity) resolves isHoverAnimate true', () => {
+      test('an interactive line resolves isHoverAnimate true, registers usermeta.animatedMarks, and creates hover-animation data', () => {
         const spec = addLine(startingSpec, {
           idKey: MARK_ID,
           color: DEFAULT_COLOR,
           markType: 'line',
-          highlightedItem: 'abc123',
+          chartInspects: [{}],
         });
         expect(spec.usermeta?.animatedMarks).toStrictEqual(['line0']);
 
@@ -462,7 +785,7 @@ describe('lineSpecBuilder', () => {
 
     describe('isDrawInAnimate gate', () => {
       test.each(['time', 'linear', 'point'] as const)(
-        'animationTypes: ["drawIn"] creates draw-in data sources for a %s scale',
+        'animationTypes: ["drawIn"] adds the draw-in clip signal for a %s scale',
         (scaleType) => {
           const spec = addLine(startingSpec, {
             idKey: MARK_ID,
@@ -471,11 +794,11 @@ describe('lineSpecBuilder', () => {
             animationTypes: ['drawIn'],
             scaleType,
           });
-          expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(true);
+          expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(true);
         }
       );
 
-      test('animationTypes: ["drawIn"] does not create draw-in data sources for an unsupported (band) scale', () => {
+      test('animationTypes: ["drawIn"] does not add the draw-in clip signal for an unsupported (band) scale', () => {
         const spec = addLine(startingSpec, {
           idKey: MARK_ID,
           color: DEFAULT_COLOR,
@@ -483,22 +806,32 @@ describe('lineSpecBuilder', () => {
           animationTypes: ['drawIn'],
           scaleType: 'band',
         });
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(false);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
 
-      test('an animationTypes list without "drawIn" does not create draw-in data sources', () => {
+      test('an animationTypes list without "drawIn" does not add the draw-in clip signal', () => {
         const spec = addLine(startingSpec, {
           idKey: MARK_ID,
           color: DEFAULT_COLOR,
           markType: 'line',
           animationTypes: ['hover'],
         });
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(false);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
 
-      test('omitting the animationTypes prop does not create draw-in data sources', () => {
+      test('omitting the animationTypes prop adds the draw-in clip signal', () => {
         const spec = addLine(startingSpec, { idKey: MARK_ID, color: DEFAULT_COLOR, markType: 'line' });
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(false);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(true);
+      });
+
+      test('animationTypes without "drawIn" does not add the draw-in clip signal', () => {
+        const spec = addLine(startingSpec, {
+          idKey: MARK_ID,
+          color: DEFAULT_COLOR,
+          markType: 'line',
+          animationTypes: ['hover'],
+        });
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
     });
 
@@ -523,7 +856,7 @@ describe('lineSpecBuilder', () => {
           animations: false,
           animationTypes: ['drawIn'],
         });
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(false);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
     });
 
@@ -538,7 +871,7 @@ describe('lineSpecBuilder', () => {
           animationTypes: ['drawIn'],
         });
         expect(spec.usermeta?.animatedMarks ?? []).toStrictEqual([]);
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(true);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(true);
       });
 
       test('animationTypes: ["hover"] (without "drawIn") enables hover animation but not draw-in', () => {
@@ -551,7 +884,7 @@ describe('lineSpecBuilder', () => {
           animationTypes: ['hover'],
         });
         expect(spec.usermeta?.animatedMarks).toStrictEqual(['line0']);
-        expect(spec.data?.some((d) => d.name === 'line0_drawInLerp')).toBe(false);
+        expect(spec.signals?.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
     });
   });
@@ -568,8 +901,11 @@ describe('lineSpecBuilder', () => {
     });
 
     test('scaleTypes "point" and "linear" should return the original data', () => {
-      expect(addData(baseData, { ...defaultLineOptions, scaleType: 'point' })).toEqual(baseData);
-      expect(addData(baseData, { ...defaultLineOptions, scaleType: 'linear' })).toEqual(baseData);
+      expect(addData(baseData, { ...defaultLineOptions, scaleType: 'point' })).toEqual([...baseData, ...highlightData]);
+      expect(addData(baseData, { ...defaultLineOptions, scaleType: 'linear' })).toEqual([
+        ...baseData,
+        ...highlightData,
+      ]);
     });
 
     test('with dimensionHover adds groupId formula transform to table', () => {
@@ -597,7 +933,7 @@ describe('lineSpecBuilder', () => {
         addData(baseData, {
           ...defaultLineOptions,
           trendlines: [{ method: 'average' }],
-        })[2].transform
+        })[4].transform
       ).toStrictEqual([
         { type: 'filter', expr: `isValid(datum["${DEFAULT_METRIC}"])` },
         {
@@ -774,52 +1110,15 @@ describe('lineSpecBuilder', () => {
     });
 
     describe('draw-in animation', () => {
-      test('for a time scale, adds the ms-formula transform, the lead transform on filteredTable, and the prev/tip/lerp sources', () => {
-        const resultData = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: true, scaleType: 'time' });
-        const tableData = resultData.find((d) => d.name === TABLE);
-        expect(tableData?.transform).toContainEqual({
-          type: 'formula',
-          expr: `toNumber(datum.${DEFAULT_TIME_DIMENSION})`,
-          as: 'rscDrawInTimeMs',
-        });
-        const filteredTableData = resultData.find((d) => d.name === FILTERED_TABLE);
-        expect(filteredTableData?.transform?.some((t) => t.type === 'window')).toBe(true);
-        expect(resultData.find((d) => d.name === 'line0_drawInPrev')).toBeDefined();
-        expect(resultData.find((d) => d.name === 'line0_drawInTip')).toBeDefined();
-        expect(resultData.find((d) => d.name === 'line0_drawInLerp')).toBeDefined();
+      test.each(['time', 'linear', 'point'] as const)('adds no draw-in data sources for a %s scale', (scaleType) => {
+        const animated = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: true, scaleType });
+        const notAnimated = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: false, scaleType });
+        expect(animated).toStrictEqual(notAnimated);
       });
 
-      test('for a linear scale, adds the lead transform on filteredTable without the ms-formula transform', () => {
-        const resultData = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: true, scaleType: 'linear' });
-        const tableData = resultData.find((d) => d.name === TABLE);
-        expect(tableData?.transform?.some((t) => 'as' in t && t.as === 'rscDrawInTimeMs')).toBe(false);
-        const filteredTableData = resultData.find((d) => d.name === FILTERED_TABLE);
-        expect(filteredTableData?.transform?.some((t) => t.type === 'window')).toBe(true);
-        expect(resultData.find((d) => d.name === 'line0_drawInLerp')).toBeDefined();
-      });
-
-      test('for a point scale, adds a name-scoped indexed source with the lead transform instead of transforming filteredTable', () => {
-        const resultData = addData(baseData, {
-          ...defaultLineOptions,
-          isDrawInAnimate: true,
-          scaleType: 'point',
-          dimension: 'category',
-        });
-        const indexedData = resultData.find((d) => d.name === 'line0_drawInIndexed');
-        expect(indexedData).toBeDefined();
-        expect(indexedData?.transform?.some((t) => t.type === 'window')).toBe(true);
-        const filteredTableData = resultData.find((d) => d.name === FILTERED_TABLE);
-        expect(filteredTableData?.transform?.some((t) => t.type === 'window') ?? false).toBe(false);
-        expect(resultData.find((d) => d.name === 'line0_drawInPrev')).toHaveProperty('source', 'line0_drawInIndexed');
-        expect(resultData.find((d) => d.name === 'line0_drawInLerp')).toBeDefined();
-      });
-
-      test('does not add any draw-in data sources when isDrawInAnimate is false', () => {
-        const resultData = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: false });
-        expect(resultData.find((d) => d.name === 'line0_drawInPrev')).toBeUndefined();
-        expect(resultData.find((d) => d.name === 'line0_drawInTip')).toBeUndefined();
-        expect(resultData.find((d) => d.name === 'line0_drawInLerp')).toBeUndefined();
-        expect(resultData.find((d) => d.name === 'line0_drawInIndexed')).toBeUndefined();
+      test('static points read from filteredTable', () => {
+        const resultData = addData(baseData, { ...defaultLineOptions, isDrawInAnimate: true, staticPoint: 'point' });
+        expect(resultData.find((d) => d.name === 'line0_staticPointData')).toHaveProperty('source', FILTERED_TABLE);
       });
     });
   });
@@ -889,27 +1188,27 @@ describe('lineSpecBuilder', () => {
 
   describe('addLineMarks()', () => {
     test('basic', () => {
-      expect(addLineMarks([], defaultLineOptions)).toStrictEqual(defaultSpec.marks);
+      expect(addLineMarks([], defaultLineOptions)).toStrictEqual([line0_groupMark, ...hoverMarks]);
     });
 
     test('dashed', () => {
       expect(addLineMarks([], { ...defaultLineOptions, lineType: { value: [8, 8] } })).toStrictEqual([
         {
-          from: { facet: { data: FILTERED_TABLE, groupby: [DEFAULT_COLOR], name: 'line0_facet' } },
+          ...getSeriesFacet('line0_facet', FILTERED_TABLE, [DEFAULT_COLOR]),
           marks: [
             {
               encode: {
                 enter: {
-                  stroke: { field: DEFAULT_COLOR, scale: COLOR_SCALE },
                   strokeCap: { value: 'round' },
+                },
+                update: {
+                  stroke: { field: DEFAULT_COLOR, scale: COLOR_SCALE },
                   strokeOpacity: DEFAULT_OPACITY_RULE,
                   strokeDash: { value: [8, 8] },
                   y: [{ field: 'value', scale: 'yLinear' }],
-                },
-                update: {
                   x: { field: DEFAULT_TRANSFORMED_TIME_DIMENSION, scale: 'xTime' },
-                  opacity: [DEFAULT_OPACITY_RULE],
-                  strokeWidth: [DEFAULT_STROKE_WIDTH_RULE],
+                  defined: { signal: 'isValid(datum["value"]) && isFinite(datum["value"])' },
+                  ...controlledLineUpdate,
                 },
               },
               from: { data: 'line0_facet' },
@@ -922,6 +1221,7 @@ describe('lineSpecBuilder', () => {
           name: 'line0_group',
           type: 'group',
         },
+        ...hoverMarks,
       ]);
     });
 
@@ -935,6 +1235,11 @@ describe('lineSpecBuilder', () => {
       expect(addLineMarks([], { ...defaultLineOptions, staticPoint: 'staticPoint' })).toStrictEqual(displayPointMarks);
     });
 
+    test('should not add static points for a basis curve', () => {
+      const marks = addLineMarks([], { ...defaultLineOptions, staticPoint: 'staticPoint', interpolate: 'basis' });
+      expect(marks.some((mark) => mark.name?.includes('staticPoint'))).toBe(false);
+    });
+
     describe('with annotations', () => {
       test('adds background and foreground annotation marks when staticPoint is set', () => {
         const marks = addLineMarks([], {
@@ -942,8 +1247,8 @@ describe('lineSpecBuilder', () => {
           staticPoint: 'staticPoint',
           linePointAnnotations: [{}],
         });
-        // line0_group + line0_staticPointBackground + line0_staticPoints + line0Annotation0_bg + line0Annotation0
-        expect(marks).toHaveLength(5);
+        // line0_group + line0_staticPointBackground + line0_staticPoints + line0Annotation0_bg + line0Annotation0 + hover marks
+        expect(marks).toHaveLength(5 + hoverMarks.length);
         expect(marks[3]).toHaveProperty('name', 'line0Annotation0_bg');
         expect(marks[4]).toHaveProperty('name', 'line0Annotation0');
       });
@@ -954,8 +1259,8 @@ describe('lineSpecBuilder', () => {
           isSparkline: true,
           linePointAnnotations: [{}],
         });
-        // line0_group + line0_staticPointBackground + line0_staticPoints + line0Annotation0_bg + line0Annotation0
-        expect(marks).toHaveLength(5);
+        // line0_group + line0_staticPointBackground + line0_staticPoints + line0Annotation0_bg + line0Annotation0 + hover marks
+        expect(marks).toHaveLength(5 + hoverMarks.length);
         expect(marks[3]).toHaveProperty('name', 'line0Annotation0_bg');
         expect(marks[4]).toHaveProperty('name', 'line0Annotation0');
       });
@@ -965,7 +1270,7 @@ describe('lineSpecBuilder', () => {
           ...defaultLineOptions,
           linePointAnnotations: [{}],
         });
-        expect(marks).toHaveLength(1); // line0_group only
+        expect(marks).toHaveLength(1 + hoverMarks.length); // line0_group + hover marks
         expect(marks.find((m) => m.name?.includes('Annotation'))).toBeUndefined();
       });
 
@@ -984,8 +1289,8 @@ describe('lineSpecBuilder', () => {
           staticPoint: 'staticPoint',
           linePointAnnotations: [{}, {}],
         });
-        // line0_group + line0_staticPointBackground + line0_staticPoints + 2×(bg + fg)
-        expect(marks).toHaveLength(7);
+        // line0_group + line0_staticPointBackground + line0_staticPoints + 2×(bg + fg) + hover marks
+        expect(marks).toHaveLength(7 + hoverMarks.length);
         expect(marks[3]).toHaveProperty('name', 'line0Annotation0_bg');
         expect(marks[4]).toHaveProperty('name', 'line0Annotation0');
         expect(marks[5]).toHaveProperty('name', 'line0Annotation1_bg');
@@ -1014,13 +1319,20 @@ describe('lineSpecBuilder', () => {
       expect(voronoiPointsMark?.description).toBe('line0_pointsForVoronoi');
     });
 
+    test('with draw-in, the voronoi is available from the start', () => {
+      const marks = addLineMarks([], { ...defaultLineOptions, hasOnClick: true, isDrawInAnimate: true });
+      expect(marks.find((mark) => mark.name === 'line0_pointsForVoronoi')?.from).toStrictEqual({
+        data: `${FILTERED_TABLE}ForInspect`,
+      });
+    });
+
     test('voronoi points should reserve the same extent as the highlight point', () => {
       const marks = addLineMarks([], { ...defaultLineOptions, hasOnClick: true });
-      const voronoiPointsEnter = marks.at(-2)?.encode?.enter;
-      const highlightPointEnter = marks.find((mark) => mark.name === 'line0_point_highlight')?.encode?.enter;
+      const voronoiPointsUpdate = marks.at(-2)?.encode?.update;
+      const highlightPointUpdate = marks.find((mark) => mark.name === 'line0_point_highlight')?.encode?.update;
 
-      expect(voronoiPointsEnter).toHaveProperty('size', highlightPointEnter?.size);
-      expect(voronoiPointsEnter).toHaveProperty('strokeWidth', highlightPointEnter?.strokeWidth);
+      expect(voronoiPointsUpdate).toHaveProperty('size', highlightPointUpdate?.size);
+      expect(voronoiPointsUpdate).toHaveProperty('strokeWidth', highlightPointUpdate?.strokeWidth);
     });
 
     test('with gradient should add gradient area mark before line mark', () => {
@@ -1082,13 +1394,13 @@ describe('lineSpecBuilder', () => {
       expect(overlayGroup?.type).toBe('group');
     });
 
-    test('does not add highlight overlay group when no highlight state', () => {
+    test('adds highlight overlay group for a non-interactive line with lineDirectLabels', () => {
       const marks = addLineMarks([], {
         ...defaultLineOptions,
         lineDirectLabels: [{ value: 'last' }],
       });
       const overlayGroup = marks.find((m) => m.name === 'line0_highlightOverlay_group');
-      expect(overlayGroup).toBeUndefined();
+      expect(overlayGroup).toBeDefined();
     });
 
     test('does not add highlight overlay group when no lineDirectLabels', () => {
@@ -1198,15 +1510,20 @@ describe('lineSpecBuilder', () => {
       expect(groupMark.from.facet.data).toBe(FILTERED_TABLE);
     });
 
-    test('with isDrawInAnimate uses the draw-in lerp source as facet data, overriding alternateSegmentKey/primarySeries', () => {
+    test('with isDrawInAnimate keeps the normal facet data and clips the group', () => {
       const marks = addLineMarks([], {
         ...defaultLineOptions,
         isDrawInAnimate: true,
         alternateSegmentKey: 'isEstimated',
-        primarySeries: 3,
       });
-      const groupMark = marks[0] as { from: { facet: { data: string } } };
-      expect(groupMark.from.facet.data).toBe('line0_drawInLerp');
+      const groupMark = marks[0] as GroupMark & { from: { facet: { data: string } } };
+      expect(groupMark.from.facet.data).toBe('line0_with_bridges');
+      expect(groupMark.clip).toStrictEqual(getLineDrawInClip('line0'));
+    });
+
+    test('without isDrawInAnimate the group is not clipped', () => {
+      const marks = addLineMarks([], defaultLineOptions);
+      expect(marks[0]).not.toHaveProperty('clip');
     });
 
     test('with alternateSegmentKey, line mark strokeDash uses a signal', () => {
@@ -1215,8 +1532,8 @@ describe('lineSpecBuilder', () => {
         alternateSegmentKey: 'isEstimated',
         alternateSegmentLineType: 'dotted',
       });
-      const groupMark = marks[0] as { marks: { encode: { enter: { strokeDash: unknown } } }[] };
-      const strokeDash = groupMark.marks[0].encode.enter.strokeDash;
+      const groupMark = marks[0] as { marks: { encode: { update: { strokeDash: unknown } } }[] };
+      const strokeDash = groupMark.marks[0].encode.update.strokeDash;
       expect(strokeDash).toHaveProperty('signal');
     });
 
@@ -1265,9 +1582,9 @@ describe('lineSpecBuilder', () => {
         forecasts: [{ metric: 'forecastValue', start: 1725148800000 }],
       });
       const groupMark = marks.find((m) => m.name === 'line0_group') as {
-        marks: { encode: { enter: { strokeDash: unknown } } }[];
+        marks: { encode: { update: { strokeDash: unknown } } }[];
       };
-      expect(groupMark?.marks?.[0]?.encode?.enter?.strokeDash).toHaveProperty('signal');
+      expect(groupMark?.marks?.[0]?.encode?.update?.strokeDash).toHaveProperty('signal');
     });
 
     test('with forecasts line mark y-encoding uses effectiveValue field', () => {
@@ -1276,9 +1593,9 @@ describe('lineSpecBuilder', () => {
         forecasts: [{ metric: 'forecastValue', start: 1725148800000 }],
       });
       const groupMark = marks.find((m) => m.name === 'line0_group') as {
-        marks: { encode: { enter: { y: { field: string }[] } } }[];
+        marks: { encode: { update: { y: { field: string }[] } } }[];
       };
-      const yEncoding = groupMark?.marks?.[0]?.encode?.enter?.y;
+      const yEncoding = groupMark?.marks?.[0]?.encode?.update?.y;
       expect(yEncoding).toBeDefined();
       expect(Array.isArray(yEncoding)).toBe(true);
       expect(yEncoding?.[0]).toHaveProperty('field', 'line0_effectiveValue');
@@ -1288,6 +1605,11 @@ describe('lineSpecBuilder', () => {
   describe('addSignals()', () => {
     test('on children', () => {
       expect(addSignals([], defaultLineOptions)).toStrictEqual([]);
+    });
+
+    test('does not add the hovered item signal when only highlightedItem is set', () => {
+      const signals = addSignals([], { ...defaultLineOptions, highlightedItem: 'a1' });
+      expect(signals.some((signal) => signal.name === `${defaultLineOptions.name}_${HOVERED_ITEM}`)).toBe(false);
     });
 
     test('does not add selected series if it already exists', () => {
@@ -1377,24 +1699,17 @@ describe('lineSpecBuilder', () => {
     });
 
     describe('draw-in animation', () => {
-      test('adds the shared clock chain plus the per-mark domain/cutoff signals when isDrawInAnimate is true', () => {
+      test('adds the shared clock chain plus the clip edge signal when isDrawInAnimate is true', () => {
         const signals = addSignals([], { ...defaultLineOptions, isDrawInAnimate: true });
         expect(signals.map((s) => s.name)).toEqual(
-          expect.arrayContaining([
-            'drawInStart',
-            'drawInAnimT',
-            'drawInAnimTEased',
-            'line0_drawInDomainMin',
-            'line0_drawInDomainMax',
-            'line0_drawInAnimCutoff',
-          ])
+          expect.arrayContaining(['drawInStart', 'drawInAnimT', 'drawInAnimTEased', 'line0_drawInClipX', 'drawInDone'])
         );
       });
 
       test('does not add the draw-in animation signals when isDrawInAnimate is false', () => {
         const signals = addSignals([], { ...defaultLineOptions, isDrawInAnimate: false });
         expect(signals.some((s) => s.name === 'drawInStart')).toBe(false);
-        expect(signals.some((s) => s.name === 'line0_drawInAnimCutoff')).toBe(false);
+        expect(signals.some((s) => s.name === 'line0_drawInClipX')).toBe(false);
       });
     });
   });

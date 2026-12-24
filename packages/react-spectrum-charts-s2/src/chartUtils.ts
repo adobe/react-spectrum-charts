@@ -10,6 +10,8 @@
  * governing permissions and limitations under the License.
  */
 import {
+  AnimationType,
+  DEFAULT_ANIMATION_TYPES,
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_COLOR_SCHEME,
   DEFAULT_HIDDEN_SERIES,
@@ -28,7 +30,6 @@ type ChartPropsWithDefaults =
   | 'colors'
   | 'colorScheme'
   | 'debug'
-  | 'emptyStateText'
   | 'height'
   | 'hiddenSeries'
   | 'idKey'
@@ -51,7 +52,6 @@ const baseDefaults: Required<Pick<ChartProps, ChartPropsWithDefaults>> = {
   colors: 's2Categorical20', // S2-specific default color scheme
   colorScheme: DEFAULT_COLOR_SCHEME,
   debug: false,
-  emptyStateText: 'No data found',
   height: 300,
   hiddenSeries: DEFAULT_HIDDEN_SERIES,
   idKey: MARK_ID,
@@ -70,13 +70,34 @@ const baseDefaults: Required<Pick<ChartProps, ChartPropsWithDefaults>> = {
 };
 
 export const applyChartPropsDefaults = (props: ChartProps): PartiallyRequired<ChartProps, ChartPropsWithDefaults> => {
+  // Explicit undefined values fall back to the defaults instead of overriding them.
+  const definedProps = Object.fromEntries(
+    Object.entries(props).filter(([, value]) => value !== undefined)
+  ) as ChartProps;
   return {
     ...baseDefaults,
-    ...props,
+    ...definedProps,
   };
 };
 
-export const resolveAnimations = (
-  animations: boolean | undefined,
+/** Whether an animation only changes appearance (`fade`) or moves/resizes marks (`motion`, WCAG 2.3.3). */
+type AnimationEffect = 'fade' | 'motion';
+
+const ANIMATION_EFFECTS = {
+  hover: 'fade',
+  drawIn: 'motion',
+} as const satisfies Record<AnimationType, AnimationEffect>;
+
+/**
+ * Gets the animation types to run, dropping motion effects when the user prefers reduced motion.
+ * @param animationTypes
+ * @param prefersReducedMotion
+ * @returns animation types
+ */
+export const resolveAnimationTypes = (
+  animationTypes: AnimationType[] | undefined,
   prefersReducedMotion: boolean
-): boolean | undefined => (prefersReducedMotion ? false : animations);
+): AnimationType[] | undefined => {
+  if (!prefersReducedMotion) return animationTypes;
+  return (animationTypes ?? DEFAULT_ANIMATION_TYPES).filter((type) => ANIMATION_EFFECTS[type] === 'fade');
+};

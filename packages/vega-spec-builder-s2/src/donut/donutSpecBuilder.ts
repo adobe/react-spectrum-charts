@@ -13,53 +13,72 @@ import { produce } from 'immer';
 import { Data, FormulaTransform, Mark, PieTransform, Scale, Signal } from 'vega';
 
 import {
+  AnimationType,
   COLOR_SCALE,
   DEFAULT_COLOR,
   DEFAULT_COLOR_SCHEME,
   DEFAULT_HOLE_RATIO,
   DEFAULT_METRIC,
+  DRAW_IN_ANIM_CUTOFF,
+  DRAW_IN_ANIM_T_EASED,
+  DRAW_IN_DONUT_DURATION_MS,
   FILTERED_TABLE,
+  SERIES_ID,
 } from '@spectrum-charts/core-s2/constants';
 import { toCamelCase } from '@spectrum-charts/core-s2/utils';
 
-import { getSeriesIdTransform } from '../data/dataUtils.js';
-import { isInteractive } from '../marks/markUtils.js';
+import { getSeriesIdTransform, getTableData } from '../data/dataUtils.js';
+import { addRowKeyTransforms } from '../data/rowKeyUtils.js';
+import { addDrawInClockSignals, addDrawInLabelFadeTimer } from '../marks/drawInAnimationUtils.js';
+import {
+  addHoverAnimLastChangeData,
+  addHoverAnimationSignals,
+  getHoverAnimStateData,
+  getHoverFractionData,
+  getHoverSeriesFractionData,
+  getHoverTargetData,
+} from '../marks/hoverAnimationUtils.js';
+import { isDrawInAnimationEnabled, isHoverAnimationEnabled, isInteractive } from '../marks/markUtils.js';
 import { addFieldToFacetScaleDomain } from '../scale/scaleSpecBuilder.js';
 import { addHoveredItemSignal } from '../signal/signalSpecBuilder.js';
-import { addUserMetaInteractiveMark } from '../specUtils.js';
-import { ColorScheme, DonutOptions, DonutSpecOptions, HighlightedItem, ScSpec } from '../types/index.js';
-import {
-  getDonutSummaryData,
-  getDonutSummaryMarks,
-  getDonutSummarySignals,
-} from './donutSummaryUtils.js';
+import { addUserMetaAnimatedMark, addUserMetaInteractiveMark } from '../specUtils.js';
+import { ChartData, ColorScheme, DonutOptions, DonutSpecOptions, HighlightedItem, ScSpec } from '../types/index.js';
+import { getDonutSummaryData, getDonutSummaryMarks, getDonutSummarySignals } from './donutSummaryUtils.js';
 import {
   getArcMark,
+  getDonutAnimIdField,
+  getDonutHoverRules,
+  getDonutRadiusSignals,
   getDonutStartAngle,
+  getDonutSweepExpr,
   getEmptyStateArcMark,
-  isDonutInteractive,
-  getRingWidthSignal,
   getLabelRingGapSignals,
+  getRingWidthSignal,
   getSizeTierScale,
   getSizeTierSignal,
   getSliceGapSignal,
   getSumData,
+  isDonutInteractive,
 } from './donutUtils.js';
 import {
-  getSegmentLabelData,
-  getSegmentLabelMarks,
-  getSegmentLabelSignals,
   getRichSegmentLabelData,
   getRichSegmentLabelMarks,
   getRichSegmentLabelSignals,
+  getSegmentLabelData,
+  getSegmentLabelMarks,
+  getSegmentLabelSignals,
 } from './segmentLabelUtils.js';
 
 export const addDonut = produce<
   ScSpec,
   [
     DonutOptions & {
+      animations?: boolean;
+      animationTypes?: AnimationType[];
       colorScheme?: ColorScheme;
+      data?: ChartData[];
       highlightedItem?: HighlightedItem;
+      highlightedSeries?: string | number;
       index?: number;
       idKey: string;
       legendHighlightSignals?: string[];
@@ -69,11 +88,14 @@ export const addDonut = produce<
   (
     spec,
     {
+      animations,
+      animationTypes,
       chartPopovers = [],
       chartInspects = [],
       color = DEFAULT_COLOR,
       colorScheme = DEFAULT_COLOR_SCHEME,
       donutSummaries = [],
+      data,
       index = 0,
       metric = DEFAULT_METRIC,
       name,
@@ -100,11 +122,23 @@ export const addDonut = produce<
       segmentLabels,
       sortOrder,
       variant,
+      segmentIds: data?.map((_, index) => index + 1) ?? [],
       ...options,
     };
+    donutOptions.isHoverAnimate = isHoverAnimationEnabled(
+      animations,
+      animationTypes,
+      isDonutInteractive(donutOptions) ||
+        donutOptions.highlightedItem !== undefined ||
+        donutOptions.highlightedSeries !== undefined
+    );
+    donutOptions.isDrawInAnimate = isDrawInAnimationEnabled(animations, animationTypes);
 
     if (isDonutInteractive(donutOptions)) {
       spec.usermeta = addUserMetaInteractiveMark(spec.usermeta, donutOptions.name);
+    }
+    if (donutOptions.isHoverAnimate) {
+      spec.usermeta = addUserMetaAnimatedMark(spec.usermeta, donutOptions.name);
     }
     spec.data = addData(spec.data ?? [], donutOptions);
     spec.scales = addScales(spec.scales ?? [], donutOptions);
@@ -114,13 +148,13 @@ export const addDonut = produce<
 );
 
 export const addData = produce<Data[], [DonutSpecOptions]>((data, options) => {
-  const { color, legendHighlightSignals, name, isBoolean, metric, sortOrder, variant } = options;
+  const { color, legendHighlightSignals, name, isBoolean, metric, sortOrder } = options;
   const filteredTableIndex = data.findIndex((d) => d.name === FILTERED_TABLE);
+  addRowKeyTransforms(data, { name, idKey: options.idKey, fields: [color] });
 
   //set up transform
   data[filteredTableIndex].transform = data[filteredTableIndex].transform ?? [];
-  // Semicircles default to largest-first but can preserve source order for ordinal data.
-  if (variant === 'semicircle' && sortOrder === 'valueDescending') {
+  if (!isBoolean && sortOrder === 'valueDescending') {
     data[filteredTableIndex].transform?.push({ type: 'collect', sort: { field: metric, order: 'descending' } });
   }
   data[filteredTableIndex].transform?.push(...getPieTransforms(options));
@@ -128,6 +162,26 @@ export const addData = produce<Data[], [DonutSpecOptions]>((data, options) => {
   // fade this mark's arcs - donut rows don't have SERIES_ID by default like Line/Bar do
   if (isInteractive(options) || legendHighlightSignals?.length) {
     data[filteredTableIndex].transform?.push(...getSeriesIdTransform([color]));
+  }
+  if (options.isHoverAnimate) {
+    const keyField = getDonutAnimIdField(name);
+    const table = getTableData(data);
+    table.transform = [
+      ...(table.transform ?? []),
+      ...getSeriesIdTransform([color]),
+      { type: 'window', ops: ['row_number'], as: [keyField] },
+    ];
+    data.push(
+      getHoverTargetData({
+        name,
+        groupby: [keyField, options.idKey, SERIES_ID],
+        rules: getDonutHoverRules(options),
+      }),
+      getHoverAnimStateData({ name, keys: options.segmentIds ?? [], keyField }),
+      getHoverFractionData(name),
+      getHoverSeriesFractionData(name, keyField)
+    );
+    addHoverAnimLastChangeData(data, name);
   }
 
   if (isBoolean) {
@@ -158,9 +212,9 @@ export const addData = produce<Data[], [DonutSpecOptions]>((data, options) => {
 });
 
 const getPieTransforms = (options: DonutSpecOptions): (FormulaTransform | PieTransform)[] => {
-  const { metric, name, variant } = options;
+  const { metric, name } = options;
   const startAngle = getDonutStartAngle(options);
-  const sweep = variant === 'semicircle' ? 'PI' : '2 * PI';
+  const sweep = getDonutSweepExpr(options);
   return [
     {
       type: 'pie',
@@ -205,11 +259,25 @@ export const addMarks = produce<Mark[], [DonutSpecOptions]>((marks, options) => 
 
 export const addSignals = produce<Signal[], [DonutSpecOptions]>((signals, options) => {
   const { chartInspects, holeRatio, name } = options;
+  if (options.isHoverAnimate) {
+    addHoverAnimationSignals(signals, name);
+  }
+  if (options.isDrawInAnimate) {
+    addDrawInClockSignals(signals, DRAW_IN_DONUT_DURATION_MS);
+    addDrawInLabelFadeTimer(signals);
+    const sweep = getDonutSweepExpr(options);
+    const startAngle = getDonutStartAngle(options);
+    signals.push({
+      name: `${name}_${DRAW_IN_ANIM_CUTOFF}`,
+      update: `${startAngle} + (${sweep}) * ${DRAW_IN_ANIM_T_EASED}`,
+    });
+  }
   if (holeRatio === DEFAULT_HOLE_RATIO) {
     signals.push(getRingWidthSignal(options));
   }
   signals.push(
     getSizeTierSignal(options),
+    ...getDonutRadiusSignals(options),
     ...getLabelRingGapSignals(options),
     getSliceGapSignal(options),
     ...getDonutSummarySignals(options),
@@ -218,4 +286,12 @@ export const addSignals = produce<Signal[], [DonutSpecOptions]>((signals, option
   );
   if (!isDonutInteractive(options)) return;
   addHoveredItemSignal(signals, name, undefined, 1, chartInspects[0]?.excludeDataKeys);
+  const labelMarks = [...getSegmentLabelMarks(options), ...getRichSegmentLabelMarks(options)].flatMap(
+    (group) => group.marks ?? []
+  );
+  for (const mark of labelMarks) {
+    if (mark.name) {
+      addHoveredItemSignal(signals, name, mark.name);
+    }
+  }
 });

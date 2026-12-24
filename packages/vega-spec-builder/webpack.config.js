@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 
-/* eslint-disable @typescript-eslint/no-var-requires */
+/* eslint-disable @typescript-eslint/no-require-imports */
 const path = require('path');
 const webpack = require('webpack');
 const nodeExternals = require('webpack-node-externals');
@@ -43,7 +43,8 @@ module.exports = {
   },
 
   externals: [
-    nodeExternals(),
+    // bundled because its package has no working CommonJS entry
+    nodeExternals({ allowlist: ['@upsetjs/venn.js'] }),
     {
       '@spectrum-charts/constants': '@spectrum-charts/constants',
       '@spectrum-charts/utils': '@spectrum-charts/utils',

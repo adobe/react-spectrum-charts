@@ -19,25 +19,36 @@ import { ChartData, ChartHandle } from '@spectrum-charts/vega-spec-builder-s2';
 
 import './Chart.css';
 import { RscChart } from './RscChart.js';
-import { applyChartPropsDefaults, resolveAnimations } from './chartUtils.js';
-import { EmptyState } from './components/index.js';
+import { applyChartPropsDefaults, resolveAnimationTypes } from './chartUtils.js';
 import { LoadingState } from './components/LoadingState/index.js';
+import { EmptyState } from './components/index.js';
 import { ChartProvider } from './context/RscChartContext.js';
 import useChartHeight from './hooks/useChartHeight.js';
 import useChartImperativeHandle from './hooks/useChartImperativeHandle.js';
-import usePrefersReducedMotion from './hooks/usePrefersReducedMotion.js';
 import useChartWidth from './hooks/useChartWidth.js';
+import usePrefersReducedMotion from './hooks/usePrefersReducedMotion.js';
 import { useResizeObserver } from './hooks/useResizeObserver.js';
+import { getMessageLocale, useFormatMessage } from './intl/index.js';
 import { ChartProps, RscChartProps } from './types/index.js';
 
 interface PlaceholderContentProps {
   data: ChartData[];
   loading?: boolean;
   height?: number;
-  emptyStateText: string;
+  emptyStateText?: string;
 }
 
-export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }) => {
+/**
+ * Root container that renders a Spectrum 2 chart from its child components.
+ * @alpha
+ */
+export const Chart = ({
+  ref,
+  ...props
+}: ChartProps & {
+  /** Handle for exporting the chart with `copy`, `download`, `getBase64Png` and `getSvg`. */
+  ref?: Ref<ChartHandle>;
+}) => {
   const {
     backgroundColor,
     colorScheme,
@@ -64,6 +75,11 @@ export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [containerHeight, setContainerHeight] = useState<number>(0);
   const prefersReducedMotion = usePrefersReducedMotion();
+  // Stable reference so parent re-renders don't rebuild the spec and replay draw-in.
+  const animationTypes = useMemo(
+    () => resolveAnimationTypes(otherProps.animationTypes, prefersReducedMotion),
+    [otherProps.animationTypes, prefersReducedMotion]
+  );
 
   useChartImperativeHandle(ref, { chartView, title });
 
@@ -92,11 +108,12 @@ export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }
     throw new Error('Chart cannot accept both children and `UNSAFE_vegaSpec` prop. Please choose one or the other.');
   }
 
-  // Chart requires children or a Vega spec to configure what is drawn. If there aren't any children or a Vega spec, throw an error and return a fragment.
+  // Chart needs children or a Vega spec to draw; without either, log an error and render nothing.
   if (!props.children && !UNSAFE_vegaSpec) {
-    throw new Error(
+    console.error(
       'No children in the <Chart/> component. Chart is a collection components and requires children to draw correctly.'
     );
+    return null;
   }
 
   const rscChartProps: RscChartProps = {
@@ -109,7 +126,7 @@ export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }
     UNSAFE_vegaSpec,
     onVegaViewReady,
     ...otherProps,
-    animations: resolveAnimations(otherProps.animations, prefersReducedMotion),
+    animationTypes,
   };
 
   const chartContent = <RscChart {...rscChartProps}>{props.children}</RscChart>;
@@ -117,6 +134,7 @@ export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }
   return (
     <Provider
       colorScheme={colorScheme}
+      locale={getMessageLocale(otherProps.locale)}
       UNSAFE_style={{ backgroundColor: 'transparent', height: '100%' }}
     >
       <div ref={containerRef} id={chartId} data-testid={dataTestId} className="rsc-container">
@@ -136,12 +154,13 @@ export const Chart = ({ ref, ...props }: ChartProps & { ref?: Ref<ChartHandle> }
 Chart.displayName = 'Chart';
 
 const PlaceholderContent: FC<PlaceholderContentProps> = ({ data, emptyStateText, loading, ...layoutProps }) => {
+  const formatMessage = useFormatMessage();
   if (loading) {
     //show a spinner while data is loading
     return <LoadingState {...layoutProps} />;
   } else if (!data.length) {
     //if it is no longer loading but there is not data, show the empty state
-    return <EmptyState {...layoutProps} text={emptyStateText} />;
+    return <EmptyState {...layoutProps} text={emptyStateText ?? formatMessage('chart.emptyState')} />;
   }
   return <></>;
 };

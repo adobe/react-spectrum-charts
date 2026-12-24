@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { BandScale, OrdinalScale } from 'vega';
+import { BandScale, EncodeEntry, Mark, OrdinalScale } from 'vega';
 
 import {
   COLOR_SCALE,
@@ -33,6 +33,7 @@ import {
   escapeD3FormatSpecifier,
   getChartConfig,
   getD3FormatSpecifierFromNumberFormat,
+  getNumberFormatExpression,
   getDimensionField,
   getFacetsFromOptions,
   getFacetsFromScales,
@@ -40,6 +41,8 @@ import {
   getPathFromSymbolShape,
   getStrokeDashFromLineType,
   getVegaSymbolSizeFromRscSymbolSize,
+  moveConstantEncodingsToEnter,
+  removeInvisibleStrokes,
 } from './specUtils.js';
 
 const defaultColorScale: OrdinalScale = {
@@ -199,6 +202,21 @@ describe('getD3FormatSpecifierFromNumberFormat()', () => {
   });
 });
 
+describe('getNumberFormatExpression()', () => {
+  test('should use formatShortNumber for shortNumber', () => {
+    expect(getNumberFormatExpression('datum.value', 'shortNumber')).toEqual('formatShortNumber(datum.value)');
+  });
+  test('should abbreviate large values for shortCurrency', () => {
+    expect(getNumberFormatExpression('datum.value', 'shortCurrency')).toEqual(
+      String.raw`abs(datum.value) >= 1000 ? upper(replace(format(datum.value, '$.3~s'), /(\d+)G/, '$1B')) : format(datum.value, '$')`
+    );
+  });
+  test('should resolve named formats and escape d3 specifiers', () => {
+    expect(getNumberFormatExpression('datum.value', 'currency')).toEqual('format(datum.value, "$,.2f")');
+    expect(getNumberFormatExpression('datum.value', 'a"b')).toEqual(String.raw`format(datum.value, "a\"b")`);
+  });
+});
+
 describe('escapeD3FormatSpecifier()', () => {
   test('escapes embedded double quotes', () => {
     expect(escapeD3FormatSpecifier('foo"bar')).toEqual('foo\\"bar');
@@ -246,5 +264,53 @@ describe('addUserMetaInteractiveMark()', () => {
 describe('addUserMetaAnimatedMark()', () => {
   test('should add the animated mark to the user meta', () => {
     expect(addUserMetaAnimatedMark({ animatedMarks: [] }, 'line0')).toEqual({ animatedMarks: ['line0'] });
+  });
+});
+
+describe('moveConstantEncodingsToEnter()', () => {
+  test('should move constant non-spatial update rules to enter, including in group marks', () => {
+    const marks: Mark[] = [
+      {
+        type: 'group',
+        marks: [
+          {
+            type: 'rect',
+            encode: {
+              enter: { y: { value: 0 } },
+              update: {
+                fill: [{ value: 'red' }],
+                x: { field: 'x' },
+                y: { value: 0 },
+                opacity: [{ test: 'a', value: 1 }, { value: 0 }],
+              },
+            },
+          },
+        ],
+      },
+    ];
+    moveConstantEncodingsToEnter(marks);
+    const rect = marks[0].type === 'group' ? marks[0].marks?.[0] : undefined;
+    expect(rect?.encode).toEqual({
+      enter: { y: { value: 0 }, fill: [{ value: 'red' }] },
+      update: { x: { field: 'x' }, y: { value: 0 }, opacity: [{ test: 'a', value: 1 }, { value: 0 }] },
+    });
+  });
+});
+
+describe('removeInvisibleStrokes()', () => {
+  const getRect = (enter: EncodeEntry, update: EncodeEntry): Mark => ({ type: 'rect', encode: { enter, update } });
+
+  test('should remove the update stroke when the stroke width is always 0, including in group marks', () => {
+    const rect = getRect({ strokeWidth: [{ value: 0 }] }, { stroke: { value: 'red' } });
+    removeInvisibleStrokes([{ type: 'group', marks: [rect] }]);
+    expect(rect.encode?.update).toEqual({});
+  });
+
+  test('should keep the stroke when the stroke width can change or is not 0', () => {
+    const dynamic = getRect({ strokeWidth: [{ value: 0 }] }, { stroke: { value: 'red' }, strokeWidth: { signal: 'w' } });
+    const visible = getRect({ strokeWidth: { value: 1 } }, { stroke: { value: 'red' } });
+    removeInvisibleStrokes([dynamic, visible]);
+    expect(dynamic.encode?.update?.stroke).toEqual({ value: 'red' });
+    expect(visible.encode?.update?.stroke).toEqual({ value: 'red' });
   });
 });

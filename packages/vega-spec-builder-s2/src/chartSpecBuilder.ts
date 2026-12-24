@@ -9,8 +9,9 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import deepmerge from 'deepmerge';
 import { produce } from 'immer';
-import { Axis, Data, LinearScale, OrdinalScale, PointScale, Scale, Signal } from 'vega';
+import { Axis, Data, Legend, LinearScale, OrdinalScale, PointScale, Scale, Signal } from 'vega';
 
 import {
   BACKGROUND_COLOR,
@@ -50,7 +51,7 @@ import {
   DIRECT_LABEL_FONT_SIZE_M,
   DIRECT_LABEL_FONT_SIZE_L,
 } from '@spectrum-charts/core-s2/constants';
-import { colorSchemes, getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
+import { colorSchemes, getColorSchemeColors, getS2ColorValue } from '@spectrum-charts/core-s2/tokens';
 
 import { addArea } from './area/areaSpecBuilder.js';
 import { addAxis } from './axis/axisSpecBuilder.js';
@@ -58,11 +59,13 @@ import { addBar } from './bar/barSpecBuilder.js';
 import { addBullet } from './bullet/bulletSpecBuilder.js';
 import { addCombo } from './combo/comboSpecBuilder.js';
 import { getSeriesIdTransform } from './data/dataUtils.js';
+import { addDonutLegendLayout } from './donut/donutLegendLayoutUtils.js';
 import { addDonut } from './donut/donutSpecBuilder.js';
+import { addHistogram } from './histogram/histogramSpecBuilder.js';
 import { getLegendHighlightSignals, setHoverOpacityForMarks, setHoverStrokeWidthForMarks } from './legend/legendHighlightUtils.js';
 import { addLegend } from './legend/legendSpecBuilder.js';
-import { addLine } from './line/lineSpecBuilder.js';
-import { getOrdinalScale } from './scale/scaleSpecBuilder.js';
+import { addLine, getLineDomainData } from './line/lineSpecBuilder.js';
+import { addEmptyDomainFallbacks, getOrdinalScale } from './scale/scaleSpecBuilder.js';
 import { addScatter } from './scatter/scatterSpecBuilder.js';
 import { getGenericValueSignal } from './signal/signalSpecBuilder.js';
 import {
@@ -73,6 +76,8 @@ import {
   getSymbolWidthFromRscSymbolSize,
   getVegaSymbolSizeFromRscSymbolSize,
   initializeSpec,
+  moveConstantEncodingsToEnter,
+  removeInvisibleStrokes,
 } from './specUtils.js';
 import { addTitle } from './title/titleSpecBuilder.js';
 import {
@@ -83,6 +88,7 @@ import {
   ColorScale,
   ColorScheme,
   Colors,
+  DonutOptions,
   LineType,
   LineTypes,
   LineWidth,
@@ -107,7 +113,7 @@ export function buildSpec({
   backgroundColor = DEFAULT_BACKGROUND_COLOR,
   chartHeight,
   chartWidth,
-  colors = 'categorical12',
+  colors = 's2Categorical20',
   colorScheme = DEFAULT_COLOR_SCHEME,
   data,
   description,
@@ -152,7 +158,7 @@ export function buildSpec({
   spec.signals = getDefaultSignals(options);
   spec.scales = getDefaultScales(colors, colorScheme, lineTypes, lineWidths, opacities, symbolShapes, symbolSizes);
 
-  let { areaCount, barCount, bulletCount, comboCount, donutCount, lineCount, scatterCount, vennCount } =
+  let { areaCount, barCount, bulletCount, comboCount, donutCount, histogramCount, lineCount, scatterCount, vennCount } =
     initializeComponentCounts();
   const legendHighlightSignals = getLegendHighlightSignals(legends);
   const specOptions = {
@@ -179,16 +185,19 @@ export function buildSpec({
         return addBullet(acc, { ...mark, ...specOptions, index: bulletCount });
       case 'combo':
         comboCount++;
-        return addCombo(acc, { ...mark, ...specOptions, index: comboCount });
+        return addCombo(acc, { ...mark, ...specOptions, axes, index: comboCount });
       case 'donut':
         donutCount++;
-        return addDonut(acc, { ...mark, ...specOptions, index: donutCount });
+        return addDonut(acc, { ...mark, ...specOptions, index: donutCount, data });
+      case 'histogram':
+        histogramCount++;
+        return addHistogram(acc, { ...mark, ...specOptions, index: histogramCount });
       case 'line':
         lineCount++;
-        return addLine(acc, { ...mark, ...specOptions, index: lineCount, data });
+        return addLine(acc, { ...mark, ...specOptions, axes, index: lineCount, data });
       case 'scatter':
         scatterCount++;
-        return addScatter(acc, { ...mark, ...specOptions, index: scatterCount });
+        return addScatter(acc, { ...mark, ...specOptions, index: scatterCount, data });
       case 'venn':
         vennCount++;
         return addVenn(acc, { ...mark, ...specOptions, index: vennCount, data, chartWidth, chartHeight });
@@ -213,6 +222,11 @@ export function buildSpec({
     });
   }, spec);
 
+  // size legends come from marks, so they'd sit above the Legend; list them after it
+  if (spec.legends?.length) {
+    spec = { ...spec, legends: [...spec.legends].sort((a, b) => Number(isSizeLegend(a)) - Number(isSizeLegend(b))) };
+  }
+
   spec = [...axes].reduce((acc: ScSpec, axis, index) => {
     return addAxis(acc, {
       ...axis,
@@ -225,23 +239,41 @@ export function buildSpec({
     spec = addTitle(spec, titles[0]);
   }
 
+  const donut = marks.find((mark): mark is DonutOptions => mark.markType === 'donut');
+  spec = addDonutLegendLayout(spec, donut, legends);
+
   // copy the spec so we don't mutate the original
-  spec = JSON.parse(JSON.stringify(spec));
-  spec.data = addData(spec.data ?? [], { facets: getFacetsFromScales(spec.scales) });
+  spec = safeClone(spec);
+  spec.data = addData(spec.data ?? [], { facets: getFacetsFromScales(spec.scales), idKey });
 
   // sibling axes paint in array order, so move the diverging axis last or a later grid axis paints over its labels
   if (spec.usermeta?.divergingBarMarks?.length && spec.axes) {
     spec.axes = [...spec.axes].sort((a, b) => Number(isDivergingAxis(a)) - Number(isDivergingAxis(b)));
   }
 
-  // add signals and update marks for controlled highlighting if there isn't a legend with highlight enabled
-  if (highlightedSeries) {
-    setHoverOpacityForMarks('', spec.marks ?? [], undefined, true);
-    setHoverStrokeWidthForMarks('', spec.marks ?? [], undefined, true);
+  // controlled highlightedSeries rules are always present so highlighting updates through signals alone
+  setHoverOpacityForMarks('', spec.marks ?? [], undefined, true);
+  setHoverStrokeWidthForMarks('', spec.marks ?? [], undefined, true);
+
+  // Fit Line axes to visible series, falling back to all data only when every series is hidden.
+  if (marks.length && marks.every(({ markType }) => markType === 'line')) {
+    const domainData = getLineDomainData('lineDomainTable');
+    spec.data = [...(spec.data ?? []), domainData];
+    for (const scale of spec.scales ?? []) {
+      if (scale.domain && 'data' in scale.domain && scale.domain.data === FILTERED_TABLE) {
+        scale.domain.data = domainData.name;
+      }
+    }
   }
+
+  moveConstantEncodingsToEnter(spec.marks);
+  removeInvisibleStrokes(spec.marks);
 
   // clear out all scales that don't have any fields on the domain
   spec = removeUnusedScales(spec);
+  if (marks.some(({ markType }) => markType === 'histogram')) {
+    spec = { ...spec, scales: addEmptyDomainFallbacks(spec.scales ?? []) };
+  }
 
   return safeClone(spec);
 }
@@ -259,6 +291,7 @@ const initializeComponentCounts = () => {
     comboCount: -1,
     donutCount: -1,
     bulletCount: -1,
+    histogramCount: -1,
     lineCount: -1,
     scatterCount: -1,
     vennCount: -1,
@@ -463,7 +496,7 @@ function getColors(colors: Colors, colorScheme: ColorScheme): string[] {
   if (Array.isArray(colors)) {
     return colors.map((color: string) => getS2ColorValue(color, colorScheme));
   }
-  return colorSchemes[colors];
+  return getColorSchemeColors(colors, colorScheme);
 }
 
 function getStrokeDashesFromLineTypes(lineTypes: LineType[]): number[][] {
@@ -477,14 +510,14 @@ function getPathsFromSymbolShapes(symbolShapes: ChartSymbolShape[]) {
 /**
  * Adds a formula transform to the TABLE data that combines all the facets into a single key
  */
-export const addData = produce<Data[], [{ facets: string[] }]>((data, { facets }) => {
+export const addData = produce<Data[], [{ facets: string[]; idKey?: string }]>((data, { facets, idKey = MARK_ID }) => {
   data.splice(2, 0, {
     name: CONTROLLED_HIGHLIGHTED_TABLE,
     source: FILTERED_TABLE,
     transform: [
       {
         type: 'filter',
-        expr: `isArray(${CONTROLLED_HIGHLIGHTED_ITEM}) && indexof(${CONTROLLED_HIGHLIGHTED_ITEM}, datum.${MARK_ID}) > -1`,
+        expr: `isArray(${CONTROLLED_HIGHLIGHTED_ITEM}) && indexof(${CONTROLLED_HIGHLIGHTED_ITEM}, datum.${idKey}) > -1`,
       },
     ],
   });
@@ -525,9 +558,12 @@ export const isSymbolShapeArray = (symbolShapes: SymbolShapes): symbolShapes is 
   return !symbolShapes.some((symbolShape) => Array.isArray(symbolShape));
 };
 
-const safeClone = <T>(obj: T): T => {
+/** Whether a legend is a scatter size legend. */
+const isSizeLegend = (legend: Legend): boolean => legend.size === SYMBOL_SIZE_SCALE;
+
+const safeClone = (obj: ScSpec): ScSpec => {
   if (typeof structuredClone === 'function') {
     return structuredClone(obj);
   }
-  return JSON.parse(JSON.stringify(obj));
+  return deepmerge<ScSpec>({}, obj);
 };

@@ -16,13 +16,14 @@ import { StoryFn } from '@storybook/react';
 import { Chart } from '../../../../../Chart.js';
 import { Axis, Legend } from '../../../../../components/index.js';
 import useChartProps from '../../../../../hooks/useChartProps.js';
-import { Scatter, Trendline, TrendlineAnnotation } from '../../../../../pre-alpha/index.js';
+import { Scatter, Trendline, TrendlineAnnotation } from '../../../../../lab/index.js';
 import { bindWithProps } from '../../../../../test-utils/index.js';
 import { TrendlineAnnotationProps } from '../../../../../types/index.js';
 import { characterData } from '../../../../data/marioKartData.js';
 
 export default {
-  title: 'React Spectrum Charts 2/Pre-Alpha/Scatter/Features/Trendline/Trendline Annotation',
+  title: 'React Spectrum Charts 2/Lab/Scatter/Features/Trendline/Trendline Annotation',
+  tags: ['lab'],
   component: TrendlineAnnotation,
 };
 
@@ -34,7 +35,7 @@ const TrendlineAnnotationStory: StoryFn<TrendlineAnnotationProps> = (args): Reac
       <Axis position="bottom" grid ticks baseline title="Speed (normal)" />
       <Axis position="left" grid ticks baseline title="Handling (normal)" />
       <Scatter color="weightClass" dimension="speedNormal" metric="handlingNormal">
-        <Trendline method="median" dimensionExtent={['domain', 'domain']} lineWidth="S">
+        <Trendline method="median" dimensionExtent={['domain', 'domain']} size="S">
           <TrendlineAnnotation {...args} />
         </Trendline>
       </Scatter>
@@ -46,10 +47,6 @@ const TrendlineAnnotationStory: StoryFn<TrendlineAnnotationProps> = (args): Reac
 const Basic = bindWithProps(TrendlineAnnotationStory);
 Basic.args = {};
 Object.assign(Basic, { parameters: { controls: { include: [] } } });
-
-const Badge = bindWithProps(TrendlineAnnotationStory);
-Badge.args = { badge: true };
-Object.assign(Badge, { parameters: { controls: { include: ['badge'] } } });
 
 const DimensionValue = bindWithProps(TrendlineAnnotationStory);
 DimensionValue.args = { dimensionValue: 'start' };
@@ -63,4 +60,4 @@ const Prefix = bindWithProps(TrendlineAnnotationStory);
 Prefix.args = { prefix: 'Handling:' };
 Object.assign(Prefix, { parameters: { controls: { include: ['prefix'] } } });
 
-export { Basic, Badge, DimensionValue, NumberFormat, Prefix };
+export { Basic, DimensionValue, NumberFormat, Prefix };

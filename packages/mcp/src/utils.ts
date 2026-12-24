@@ -25,6 +25,13 @@ export type DocEntry = {
   content: string;
 };
 
+export type DesignTokenCategory = {
+  id: string;
+  title: string;
+  description: string;
+  tokens: Record<string, unknown>;
+};
+
 export function errorToString(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
@@ -38,4 +45,12 @@ export function getDocById(docs: DocEntry[], id: string): DocEntry {
     throw new Error(`Doc not found for id=${id}`);
   }
   return doc;
+}
+
+export function getDesignTokenCategory(categories: DesignTokenCategory[], id: string): DesignTokenCategory {
+  const category = categories.find((c) => c.id === id);
+  if (!category) {
+    throw new Error(`Design token category not found for id=${id}`);
+  }
+  return category;
 }

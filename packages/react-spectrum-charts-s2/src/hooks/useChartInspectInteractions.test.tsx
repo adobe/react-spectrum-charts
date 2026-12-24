@@ -27,11 +27,6 @@ jest.mock('./useChartInspects', () => ({
   default: jest.fn(() => []),
 }));
 
-jest.mock('./useLegend', () => ({
-  __esModule: true,
-  default: jest.fn(() => ({ descriptions: undefined })),
-}));
-
 const mockUseChartContext = jest.mocked(useChartContext);
 const mockUseChartInspects = jest.mocked(useChartInspects);
 
@@ -79,12 +74,12 @@ function makeContext(
 }
 
 function getFormatTooltip() {
-  const { result } = renderHook(() => useChartInspectInteractions(baseProps, []));
+  const { result } = renderHook(() => useChartInspectInteractions(baseProps, [], undefined));
   return result.current.inspectOptions.formatTooltip;
 }
 
 const callFormatTooltip = (value: Record<string, unknown>): string | undefined =>
-  getFormatTooltip()?.(value, (formattedValue) => String(formattedValue), 0, '');
+  getFormatTooltip()?.(value, String, 0, '');
 
 describe('useChartInspectInteractions - controlledHoveredIdSignal', () => {
   beforeEach(() => {
@@ -240,5 +235,47 @@ describe('useChartInspectInteractions - dimension area', () => {
     ]);
     expect(callFormatTooltip({ [COMPONENT_NAME]: `bar0_${DIMENSION_HOVER_AREA}` })).toBe('');
     expect(mockData).not.toHaveBeenCalled();
+  });
+});
+
+describe('useChartInspectInteractions - default line content', () => {
+  const lineRows = [
+    { datetime: 1, series: 'a', rscSeriesId: 'a', value: 5 },
+    { datetime: 1, series: 'b', rscSeriesId: 'b', value: 20 },
+    { datetime: 1, series: 'c', rscSeriesId: 'c', value: 12 },
+    { datetime: 2, series: 'a', rscSeriesId: 'a', value: 99 },
+  ];
+  const defaultLineContent = {
+    colorKey: 'series',
+    dimensionKey: 'datetime',
+    metricKey: 'value',
+    scaleType: 'linear' as const,
+  };
+  const lineValue = { ...baseValue, ...lineRows[0] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockData.mockReturnValue(lineRows);
+    const context = makeContext();
+    mockUseChartContext.mockReturnValue({
+      ...context,
+      chartView: {
+        current: {
+          ...context.chartView.current,
+          scale: () => (series: string) => (series === 'b' ? '#ff0000' : '#00ff00'),
+        },
+      },
+    } as unknown as ReturnType<typeof useChartContext>);
+  });
+
+  test('renders every series at the hovered dimension, ranked by value, when no callback is provided', () => {
+    mockUseChartInspects.mockReturnValue([{ ...defaultInspect, callback: undefined, defaultLineContent }]);
+    const html = callFormatTooltip({ ...lineValue }) ?? '';
+    expect(html).toContain('rsc-line-series-list');
+    expect(html.indexOf('>b<')).toBeLessThan(html.indexOf('>c<'));
+    expect(html.indexOf('>c<')).toBeLessThan(html.indexOf('>a<'));
+    expect(html).not.toContain('>99<');
+    expect(html).toContain('background-color: rgb(255, 0, 0)');
+    expect(mockCallback).not.toHaveBeenCalled();
   });
 });

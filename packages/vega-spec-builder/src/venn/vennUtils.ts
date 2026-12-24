@@ -10,18 +10,13 @@
  * governing permissions and limitations under the License.
  */
 import { PathMark, SymbolMark, TextMark } from 'vega';
-import { vennSolution } from 'venn-helper';
 
 import { DEFAULT_VENN_COLOR, DEFAULT_VENN_METRIC, SELECTED_ITEM } from '@spectrum-charts/constants';
 import { getColorValue } from '@spectrum-charts/themes';
 
 import { getColorProductionRule, getCursor, getMarkOpacity, getTooltip } from '../marks/markUtils';
 import { VennDegreeOptions, VennSpecOptions } from '../types';
-
-type VennHelperProps = {
-  sets: string[];
-  size: number;
-};
+import { VennArea, getVennLayout } from './vennLayout';
 
 /** Default delimiter for set ids */
 export const SET_ID_DELIMITER = '∩';
@@ -34,17 +29,16 @@ export const getVennSolution = (options: VennSpecOptions) => {
   // safe to do casting since types in map and options are the same
   const orientationInRadians = degreesToRadians.get(orientation) as number;
 
-  return vennSolution(safeData, {
+  return getVennLayout(safeData, {
     orientation: orientationInRadians,
-    layout: 'greedy',
     width: chartWidth,
     height: chartHeight,
-    set_id_delimiter: SET_ID_DELIMITER,
+    setIdDelimiter: SET_ID_DELIMITER,
     padding: 0,
   });
 };
 
-export const mapDataForVennHelper = (options: VennSpecOptions): VennHelperProps[] => {
+export const mapDataForVennHelper = (options: VennSpecOptions): VennArea[] => {
   const { data, metric, color } = options;
   const unsafeData = data as unknown as Record<string, unknown>[];
 
@@ -71,7 +65,7 @@ export const mapDataForVennHelper = (options: VennSpecOptions): VennHelperProps[
       return {
         size: res.size as number,
         sets: res.sets as string[],
-      } satisfies VennHelperProps;
+      } satisfies VennArea;
     })
     .filter((datum) => datum.sets.length > 0);
 
@@ -197,7 +191,7 @@ export const getCircleStrokeMark = (options: VennSpecOptions): SymbolMark => {
   };
 };
 // the convertion here does not match to real math
-// however its the orientations that work for venn-helper
+// however its the orientations that work for the venn layout
 export const degreesToRadians = new Map<VennDegreeOptions, number>([
   ['0deg', Math.PI / 2],
   ['90deg', 0],

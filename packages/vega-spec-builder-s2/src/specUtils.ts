@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { produce } from 'immer';
-import { Config, Data, Scale, ScaleType, Spec } from 'vega';
+import { Config, Data, Mark, Scale, ScaleType, Spec } from 'vega';
 import { mergeConfig } from 'vega-util';
 
 import {
@@ -31,6 +31,7 @@ import {
 import { getS2ColorValue, getSpectrum2VegaConfig } from '@spectrum-charts/core-s2/tokens';
 
 import {
+  ChartData,
   ChartSpecOptions,
   ChartSymbolShape,
   ColorFacet,
@@ -82,6 +83,17 @@ export const getFacetsFromOptions = ({
 };
 
 /**
+ * Gets the unique series IDs in the data, joined the same way as the SERIES_ID transform.
+ * @param data
+ * @param facets - the fields that split the data into series
+ * @returns string[]
+ */
+export const getUniqueSeriesIds = (data: ChartData[] | undefined, facets: string[]): string[] => {
+  if (!data?.length || !facets.length) return [];
+  return [...new Set(data.map((row) => facets.map((f) => (row as Record<string, unknown>)[f]).join(' | ')))];
+};
+
+/**
  * gets all the keys that have been used to facet the data into series from the scales
  * @param scales
  * @returns
@@ -96,8 +108,9 @@ export const getFacetsFromScales = (scales: Scale[] = []): string[] => {
     'secondaryOpacity',
   ].reduce((acc, cur) => {
     const scale = scales.find((scale) => scale.name === cur);
-    if (scale?.domain && 'fields' in scale.domain && scale.domain.fields.length) {
-      return [...acc, scale.domain.fields[0].toString()];
+    const field = scale?.domain && 'fields' in scale.domain ? scale.domain.fields[0] : undefined;
+    if (typeof field === 'string') {
+      return [...acc, field];
     }
     return acc;
   }, [] as string[]);
@@ -175,14 +188,14 @@ export const getPathFromSymbolShape = (symbolShape: ChartSymbolShape): string =>
  * @param icon
  * @returns strokeDash array
  */
-export const getPathFromIcon = (icon: Icon | string): string => {
+export const getPathFromIcon = (icon: string): string => {
   const supportedIcons: { [key in Icon]: string } = {
     date: DATE_PATH,
     sentimentNegative: SENTIMENT_NEGATIVE_PATH,
     sentimentNeutral: SENTIMENT_NEUTRAL_PATH,
     sentimentPositive: SENTIMENT_POSITIVE_PATH,
   };
-  return supportedIcons[icon] || icon;
+  return supportedIcons[icon as Icon] || icon;
 };
 
 /**
@@ -247,7 +260,7 @@ export const initializeSpec = (spec: Spec | null = {}, chartOptions: Partial<Cha
     background: backgroundColor ? getS2ColorValue(backgroundColor, colorScheme) : undefined,
   };
 
-  return { ...baseSpec, ...(spec || {}) };
+  return { ...baseSpec, ...spec };
 };
 
 /**
@@ -302,6 +315,21 @@ export const escapeD3FormatSpecifier = (formatSpec: string): string =>
   formatSpec.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
 
 /**
+ * Gets a vega expression that formats a value with a named number format or d3 format specifier.
+ * @param valueExpr
+ * @param numberFormat
+ * @returns string
+ */
+export const getNumberFormatExpression = (valueExpr: string, numberFormat: NumberFormat | string): string => {
+  if (numberFormat === 'shortNumber') return `formatShortNumber(${valueExpr})`;
+  if (numberFormat === 'shortCurrency') {
+    return String.raw`abs(${valueExpr}) >= 1000 ? upper(replace(format(${valueExpr}, '$.3~s'), /(\d+)G/, '$1B')) : format(${valueExpr}, '$')`;
+  }
+  const d3Spec = escapeD3FormatSpecifier(getD3FormatSpecifierFromNumberFormat(numberFormat as NumberFormat));
+  return `format(${valueExpr}, "${d3Spec}")`;
+};
+
+/**
  * Merges the provided config with the Spectrum Vega config
  * @param config
  * @param colorScheme
@@ -349,3 +377,45 @@ export const addUserMetaAnimatedMark = produce<UserMeta, [string?]>((usermeta, a
     ...(animatedMarkName ? [animatedMarkName] : []),
   ];
 });
+// Vega only resolves spatial channels against each other within the same encode set.
+const SPATIAL_CHANNELS = new Set(['x', 'x2', 'xc', 'width', 'y', 'y2', 'yc', 'height']);
+
+const isConstantRule = (rule: unknown): boolean => {
+  const single = Array.isArray(rule) && rule.length === 1 ? rule[0] : rule;
+  return typeof single === 'object' && single !== null && !Array.isArray(single) && Object.keys(single).join() === 'value';
+};
+
+/**
+ * Moves constant `update` encodings to `enter` so animation frames don't re-evaluate them.
+ * @param marks
+ */
+export const moveConstantEncodingsToEnter = (marks: Mark[] = []): void => {
+  for (const mark of marks) {
+    const update = mark.encode?.update;
+    if (mark.encode && update) {
+      for (const [property, rule] of Object.entries(update)) {
+        if (SPATIAL_CHANNELS.has(property) || !isConstantRule(rule)) continue;
+        mark.encode.enter = { ...mark.encode.enter, [property]: rule };
+        delete update[property];
+      }
+    }
+    if (mark.type === 'group') moveConstantEncodingsToEnter(mark.marks);
+  }
+};
+
+const isZeroStrokeWidth = (rule: unknown): boolean =>
+  isConstantRule(rule) && (Array.isArray(rule) ? rule[0] : rule).value === 0;
+
+/**
+ * Removes `update` strokes from marks whose stroke width is always 0, since Vega never draws them.
+ * @param marks
+ */
+export const removeInvisibleStrokes = (marks: Mark[] = []): void => {
+  for (const mark of marks) {
+    const { enter, update } = mark.encode ?? {};
+    if (update?.stroke && update.strokeWidth === undefined && isZeroStrokeWidth(enter?.strokeWidth)) {
+      delete update.stroke;
+    }
+    if (mark.type === 'group') removeInvisibleStrokes(mark.marks);
+  }
+};
